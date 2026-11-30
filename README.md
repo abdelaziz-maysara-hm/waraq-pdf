@@ -124,5 +124,5 @@ tests on `windows-latest` and uploads `WaraqPDF.exe` as an artifact.
 
 ### Status
 
-Version 0.2.0. See [MANUAL.md](MANUAL.md#limitations) for known
+Version 0.2.1. See [MANUAL.md](MANUAL.md#limitations) for known
 limitations. Licence: **MIT** (see [LICENSE](LICENSE)). Third-party licences: [LICENSE-NOTE.md](LICENSE-NOTE.md).
