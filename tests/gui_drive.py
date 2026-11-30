@@ -17,6 +17,7 @@ from pypdf import PdfReader  # noqa: E402
 
 from waraq.gui.app import App  # noqa: E402
 from waraq.core import pages as P, security  # noqa: E402
+from waraq.core.ocr import get_engine  # noqa: E402
 
 FIX = ROOT / "tests" / "_fixtures"
 SHOTS = ROOT / "docs" / "screenshots"
@@ -131,24 +132,50 @@ def run(lang):
     # convert (key feature)
     cv = app.show("convert")
     cv.layout.set(list(cv.layout_opts)[1])
-    cv.extract(str(FIX / "arabic_writer.pdf")); app.wait_idle()
+    cv.extract(str(FIX / "arabic_reportlab.pdf")); app.wait_idle()
+    for _ in range(80):
+        if cv.pages:
+            break
+        app.update(); time.sleep(0.1)
+    check(f"{lang} convert preview ready", bool(cv.pages), cv.status_var.get())
     shot(app, f"{sfx}_06_convert_preview")
     out = OUT / f"conv_{lang}.docx"
-    cv.save_docx(str(out)); app.wait_idle()
+    if cv.pages:
+        cv.save_docx(str(out)); app.wait_idle()
+        for _ in range(80):
+            if out.exists():
+                break
+            app.update(); time.sleep(0.1)
+    check(f"{lang} pdf->word file written", out.exists(), cv.status_var.get())
     from waraq.core.extract import docx_paragraph_texts
     src = [l for l in (ROOT / "tests/data/arabic_lines.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
-    got = [p for p in docx_paragraph_texts(out) if p.strip()]
-    check(f"{lang} pdf->word lines", sum(a == b for a, b in zip(src, got)) >= 12,
-          f"{sum(a == b for a, b in zip(src, got))}/{len(src)} exact")
+    if out.exists():
+        got = [p for p in docx_paragraph_texts(out) if p.strip()]
+        check(f"{lang} pdf->word lines", sum(a == b for a, b in zip(src, got)) >= 12,
+              f"{sum(a == b for a, b in zip(src, got))}/{len(src)} exact")
+    else:
+        check(f"{lang} pdf->word lines", False, "no docx written")
     cv.extract(str(FIX / "arabic_scanned.pdf")); app.wait_idle(60)
     shot(app, f"{sfx}_07_convert_scanned_ocr")
-    check(f"{lang} pdf->word scanned auto-OCR", cv.pages and cv.pages[0].ocr, cv.status_var.get())
+    ocr_available = False
+    try:
+        eng = get_engine()
+        ocr_available = bool(eng and eng.available())
+    except Exception:
+        ocr_available = False
+    if ocr_available:
+        check(f"{lang} pdf->word scanned auto-OCR", cv.pages and cv.pages[0].ocr, cv.status_var.get())
+    else:
+        print(f"SKIP {lang} pdf->word scanned auto-OCR (no OCR engine)", flush=True)
 
     # OCR
     oc = app.show("ocr")
     oc.run(str(FIX / "arabic_scanned.pdf")); app.wait_idle(60)
     shot(app, f"{sfx}_08_ocr")
-    check(f"{lang} ocr", oc.result and "برنامج" in oc.result[0])
+    if ocr_available:
+        check(f"{lang} ocr", oc.result and "برنامج" in oc.result[0])
+    else:
+        print(f"SKIP {lang} ocr (no OCR engine)", flush=True)
 
     # sign
     sg = app.show("sign")
