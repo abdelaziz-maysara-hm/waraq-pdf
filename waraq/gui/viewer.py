@@ -21,6 +21,7 @@ from .i18n import t
 from ..core import annots as A
 from ..core import textsearch as TS
 from ..core.document import Document
+from ..core.inplace import ImageEdit
 from ..core.util import same_pdf_path
 from ..core.errors import WaraqError
 
@@ -88,6 +89,7 @@ class DocView(ctk.CTkFrame):
         self._layout_job = None
         self._thumb_job = None
         self.selected = None            # (page, annot id)
+        self.content_sel = None         # (page, xref) of a content-stream image
         self.drag = None
         self.text_sel = None            # (page, a, b)
         self._selecting = False
@@ -285,6 +287,8 @@ class DocView(ctk.CTkFrame):
         self._rbtn(f, "✎", "t_edittext", lambda: self.set_tool("textedit"), "textedit", width=70)
         self._rbtn(f, "T", "t_freetext", lambda: self.set_tool("freetext"), "freetext")
         self._rbtn(f, "🖼", "t_image", self.choose_image, "image", width=70)
+        self._rbtn(f, "⬚", "t_pickimage", lambda: self.set_tool("pickimage"), "pickimage", width=80)
+        self._rbtn(f, "↻", "image_replace", self.replace_content_image, width=90)
         self._rbtn(f, "✍", "t_signature", self.choose_signature, "signature")
         self._rbtn(f, "⬜", "t_whiteout", lambda: self.set_tool("whiteout"), "whiteout", width=80)
         self._rbtn(f, "■", "t_redact", lambda: self.set_tool("redact"), "redact", width=80)
@@ -316,6 +320,8 @@ class DocView(ctk.CTkFrame):
         self._rbtn(f, "⧉", "pg_duplicate", self.duplicate_page, width=66)
         self._rbtn(f, "↑", "pg_up", lambda: self.move_page(-1), width=78)
         self._rbtn(f, "↓", "pg_down", lambda: self.move_page(1), width=78)
+        self._rbtn(f, "✂", "pg_crop", self.crop_selected_pages, width=60)
+        self._rbtn(f, "▦", "pg_organize", self.open_organize_board, width=90)
         self._sep(f)
         self.pages_lbl = ctk.CTkLabel(f, text="", font=self.app.app_font)
         self.pages_lbl.pack(side="right" if i18n.is_rtl() else "left", padx=6)
@@ -348,6 +354,14 @@ class DocView(ctk.CTkFrame):
                       font=self.app.app_font).pack(side=side, padx=2)
         self.find_lbl = ctk.CTkLabel(fb, text="", font=self.app.app_font)
         self.find_lbl.pack(side=side, padx=8)
+        self.replace_entry = ctk.CTkEntry(fb, width=180, font=self.app.text_font,
+                                          justify="right" if rtl else "left",
+                                          placeholder_text=t("find_replace_ph"))
+        self.replace_entry.pack(side=side, padx=4)
+        ctk.CTkButton(fb, text=t("replace"), width=80, command=self.replace_one,
+                      font=self.app.app_font).pack(side=side, padx=2)
+        ctk.CTkButton(fb, text=t("replace_all"), width=90, command=self.replace_all,
+                      font=self.app.app_font).pack(side=side, padx=2)
         ctk.CTkButton(fb, text=t("redact_all_hits"), width=120, fg_color="gray35", command=self.redact_hits,
                       font=self.app.app_font).pack(side=side, padx=6)
         ctk.CTkButton(fb, text="✕", width=30, fg_color="transparent", text_color=("gray10", "gray90"),
@@ -369,6 +383,8 @@ class DocView(ctk.CTkFrame):
         self.thumb_photos = {}
         self.thumb_items = {}
         self.thumbs.bind("<Button-1>", self._thumb_click)
+        self.thumbs.bind("<B1-Motion>", self._thumb_drag)
+        self.thumbs.bind("<ButtonRelease-1>", self._thumb_release)
         self.thumbs.bind("<Configure>", lambda e: self._thumb_layout())
         for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.thumbs.bind(seq, self._thumb_wheel)
@@ -975,8 +991,18 @@ class DocView(ctk.CTkFrame):
             a = self._annot_at(i, px, py)
             if a is not None:
                 self._select((i, a.id))
+                self.content_sel = None
                 self.drag = {"kind": "move", "page": i, "annot": a, "start": (cx, cy),
                              "box": self.rect_to_canvas(i, a.bounds()), "moved": False}
+                return
+            im = self._image_at(i, px, py)
+            if im is not None:
+                self._select(None)
+                self.content_sel = (i, im["xref"])
+                self._draw_selection()
+                self.drag = {"kind": "move-image", "page": i, "image": im, "start": (cx, cy),
+                             "box": self.rect_to_canvas(i, im["rect"]), "moved": False}
+                self.status(t("image_moved"))
                 return
             w = self._widget_at(i, px, py)
             if w is not None:
@@ -1004,6 +1030,15 @@ class DocView(ctk.CTkFrame):
             return
         if tl == "textedit":
             self._edit_text_at(i, px, py)
+            return
+        if tl == "pickimage":
+            im = self._image_at(i, px, py)
+            if im is None:
+                self.status(t("no_image_here"), error=True)
+                return
+            self.content_sel = (i, im["xref"])
+            self._select(None)
+            self._draw_selection()
 
     def _motion(self, e):
         d = self.drag
@@ -1040,12 +1075,12 @@ class DocView(ctk.CTkFrame):
                 outline = {"redact": "red", "whiteout": "#888888"}.get(tl, "#2f7de1")
                 self.canvas.create_rectangle(x0, y0, cx, cy, outline=outline, fill=fill, width=2,
                                              dash=(4, 3) if not fill else None, tags=("tmp",))
-        elif k in ("move", "resize"):
+        elif k in ("move", "resize", "move-image"):
             l, t_, r, b = d["box"]
             dx, dy = cx - d["start"][0], cy - d["start"][1]
             if abs(dx) + abs(dy) > 2:
                 d["moved"] = True
-            if k == "move":
+            if k in ("move", "move-image"):
                 l, t_, r, b = l + dx, t_ + dy, r + dx, b + dy
             else:
                 h = d["handle"]
@@ -1080,6 +1115,8 @@ class DocView(ctk.CTkFrame):
             self.doc.add_annot(i, A.make("ink", strokes=(pts,), color=self.color["ink"], width=self.width_pt))
         elif k == "shape":
             self._finish_shape(d, cx, cy)
+        elif k == "move-image" and d.get("moved") and d.get("now"):
+            self._commit_image_move(d)
         elif k == "move" and d.get("moved") and d.get("now"):
             i, a = d["page"], d["annot"]
             x0, y0 = self.to_pdf(i, d["box"][0], d["box"][1])
@@ -1282,6 +1319,13 @@ class DocView(ctk.CTkFrame):
 
     def _draw_selection(self):
         self.canvas.delete("sel")
+        if self.content_sel:
+            i, xref = self.content_sel
+            im = self._image_by_xref(i, xref)
+            if im is not None and i < len(self.slots) and self.slots[i]:
+                l, t_, r, b = self.rect_to_canvas(i, im["rect"])
+                self.canvas.create_rectangle(l - 2, t_ - 2, r + 2, b + 2, outline="#c45c26", width=2,
+                                             dash=(3, 2), tags=("sel",))
         if not self.selected:
             return
         i, aid = self.selected
@@ -1317,6 +1361,22 @@ class DocView(ctk.CTkFrame):
         return None
 
     def delete_selected(self):
+        if self.content_sel:
+            i, xref = self.content_sel
+            self.content_sel = None
+            self.canvas.delete("sel")
+            from ..core.inplace import ImageEdit
+            orig = None
+            try:
+                for im in self.doc.list_content_images(i):
+                    if im["xref"] == xref:
+                        orig = im["rect"]
+                        break
+            except Exception:
+                pass
+            self.doc.add_image_edit(ImageEdit(page=i, xref=xref, action="delete", orig_rect=orig))
+            self.status(t("image_deleted"))
+            return
         if self.selected:
             i, aid = self.selected
             self.selected = None
@@ -1916,8 +1976,10 @@ class DocView(ctk.CTkFrame):
 
     def _thumb_click(self, e):
         y = self.thumbs.canvasy(e.y)
+        self._thumb_press = None
         for i, (x, ty, tw, th) in enumerate(self.thumb_slots):
             if ty - 4 <= y <= ty + th + 16:
+                self._thumb_press = {"index": i, "y": e.y, "moved": False}
                 if e.state & 0x4:      # Ctrl: add / remove from the selection
                     self.sel_pages ^= {i}
                     if not self.sel_pages:
@@ -2067,6 +2129,160 @@ class DocView(ctk.CTkFrame):
             self.msg.configure(text=text, text_color=("#b00020", "#ff6b6b") if error else "gray55")
         except Exception:
             pass
+
+    # ------------------------------------------------------------------
+    # 0.4.0: in-place replace, content images, organizer
+    # ------------------------------------------------------------------
+    def _image_at(self, i, px, py):
+        try:
+            images = self.doc.list_content_images(i)
+        except Exception:
+            return None
+        for im in images:
+            # honour a queued move
+            for ed in self.doc.content_edits:
+                if ed.page == i and ed.xref == im["xref"] and ed.action == "delete":
+                    im = None
+                    break
+                if ed.page == i and ed.xref == im["xref"] and ed.new_rect:
+                    im = dict(im)
+                    im["rect"] = ed.new_rect
+            if im is None:
+                continue
+            l, b, r, t_ = im["rect"]
+            if l <= px <= r and b <= py <= t_:
+                return im
+        return None
+
+    def _image_by_xref(self, i, xref):
+        try:
+            images = self.doc.list_content_images(i)
+        except Exception:
+            return None
+        for im in images:
+            if im["xref"] != xref:
+                continue
+            for ed in self.doc.content_edits:
+                if ed.page == i and ed.xref == xref and ed.action == "delete":
+                    return None
+                if ed.page == i and ed.xref == xref and ed.new_rect:
+                    im = dict(im)
+                    im["rect"] = ed.new_rect
+            return im
+        return None
+
+    def _commit_image_move(self, d):
+        i, im = d["page"], d["image"]
+        l, t_, r, b = d["now"]
+        p0 = self.to_pdf(i, l, t_)
+        p1 = self.to_pdf(i, r, b)
+        rect = (min(p0[0], p1[0]), min(p0[1], p1[1]), max(p0[0], p1[0]), max(p0[1], p1[1]))
+        orig = next((e.orig_rect for e in self.doc.content_edits if e.page == i and e.xref == im["xref"] and e.orig_rect), im.get("rect"))
+        self.doc.add_image_edit(ImageEdit(page=i, xref=im["xref"], action="move", new_rect=rect, orig_rect=orig))
+        self.content_sel = (i, im["xref"])
+        self.status(t("image_moved"))
+        self._draw_selection()
+
+    def replace_content_image(self):
+        if not self.content_sel:
+            self.status(t("no_image_here"), error=True)
+            return
+        path = None
+        if getattr(self.app, "test_answers", None):
+            path = self.app.test_answers.pop(0)
+        else:
+            from tkinter import filedialog
+            path = filedialog.askopenfilename(filetypes=[("Images", "*.jpg *.jpeg *.png *.bmp *.tif *.webp")])
+        if not path:
+            return
+        i, xref = self.content_sel
+        orig = None
+        try:
+            for im in self.doc.list_content_images(i):
+                if im["xref"] == xref:
+                    orig = im["rect"]
+                    break
+        except Exception:
+            pass
+        self.doc.add_image_edit(ImageEdit(page=i, xref=xref, action="replace", image_path=str(path), orig_rect=orig))
+        self.status(t("image_moved"))
+
+    def replace_one(self):
+        if not self.hit_list or self.hit_idx < 0:
+            return self.status(t("nothing_to_replace"), error=True)
+        new = self.replace_entry.get()
+        i, rects = self.hit_list[self.hit_idx]
+        # union of this hit's rects
+        r0 = rects[0] if isinstance(rects[0], (list, tuple)) and len(rects[0]) == 4 else rects
+        if isinstance(rects, (list, tuple)) and rects and isinstance(rects[0], (list, tuple)):
+            l = min(r[0] for r in rects)
+            b = min(r[1] for r in rects)
+            r = max(r[2] for r in rects)
+            tp = max(r[3] for r in rects)
+            rect = (l, b, r, tp)
+        else:
+            rect = tuple(r0)
+        size = max(8.0, (rect[3] - rect[1]) * 0.9)
+        self.doc.add_annot(i, A.make("textedit", rect=rect, text=new, size=size, family=self.family))
+        self.status(t("replaced_n", n=1))
+
+    def replace_all(self):
+        if not self.hit_list:
+            # run find first from the find entry
+            q = self.find_entry.get()
+            if q:
+                self.find(q)
+        if not self.hit_list:
+            return self.status(t("nothing_to_replace"), error=True)
+        new = self.replace_entry.get()
+        add = {}
+        for i, rects in self.hit_list:
+            if isinstance(rects, (list, tuple)) and rects and isinstance(rects[0], (list, tuple)):
+                rect = (min(r[0] for r in rects), min(r[1] for r in rects),
+                        max(r[2] for r in rects), max(r[3] for r in rects))
+            else:
+                rect = tuple(rects)
+            size = max(8.0, (rect[3] - rect[1]) * 0.9)
+            add.setdefault(i, []).append(A.make("textedit", rect=rect, text=new, size=size, family=self.family))
+        self.doc.add_annots_bulk(add)
+        n = sum(len(v) for v in add.values())
+        self.status(t("replaced_n", n=n))
+
+    def open_organize_board(self):
+        if self.doc.dirty:
+            self.status(t("crop_note"))
+        self.app.open_tool("organize", path=self.opened_path or self.doc.path)
+
+    def crop_selected_pages(self):
+        # Reuse the organize board's crop on the current file.
+        self.open_organize_board()
+
+    def _thumb_drag(self, e):
+        if not getattr(self, "_thumb_press", None):
+            return
+        if abs(e.y - self._thumb_press["y"]) > 8:
+            self._thumb_press["moved"] = True
+
+    def _thumb_release(self, e):
+        press = getattr(self, "_thumb_press", None)
+        self._thumb_press = None
+        if not press or not press.get("moved"):
+            return
+        y = self.thumbs.canvasy(e.y)
+        dest = None
+        for i, (x, ty, tw, th) in enumerate(self.thumb_slots):
+            if ty - 4 <= y <= ty + th + 16:
+                dest = i
+                break
+        src = press.get("index")
+        if dest is None or src is None or dest == src:
+            return
+        self.doc.move_page(src, dest)
+        self.cur = dest
+        self.sel_pages = {dest}
+        self._thumb_layout()
+        self.goto(dest)
+
 
     def detach(self):
         """Stop background jobs and listeners; the Document stays open (UI rebuild)."""

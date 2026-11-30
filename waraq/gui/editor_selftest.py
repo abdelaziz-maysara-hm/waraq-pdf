@@ -132,6 +132,17 @@ def run(argv=None) -> int:
 
     original = out / "original.pdf"
     shutil.copy2(pdf_src, original)
+    try:
+        import pymupdf as fitz
+        _imdoc = fitz.open(original)
+        _imdoc[0].insert_image(fitz.Rect(40, 500, 160, 620), filename=str(img_src))
+        tmp_pdf = out / "original-img.pdf"
+        _imdoc.save(tmp_pdf)
+        _imdoc.close()
+        shutil.move(tmp_pdf, original)
+    except Exception as exc:
+        # Still run the rest of the drive if stamping fails; image checks will fail loudly.
+        log(f"WARN could not stamp content image: {exc}")
     orig_hash = _sha256(original)
     (out / "original.sha256").write_text(orig_hash + "  original.pdf\n", encoding="ascii")
     image = out / "insert.png"
@@ -211,6 +222,28 @@ def run(argv=None) -> int:
             v.set_tool("whiteout")
             drag(v, 0, (rr[0], rr[3]), (rr[2], rr[1]))
         check("whiteout added", any(a.kind == "whiteout" for a in v.doc.pages[0].annots))
+
+        # true in-place edit of a different line (not the whiteout target)
+        line2 = txt.find("تاريخ الإصدار")
+        check("found in-place target", line2 >= 0, txt[:80])
+        if line2 >= 0:
+            rr = TS.range_rects(v.doc.textpage(0), line2, len("تاريخ الإصدار"))[0]
+            v.set_tool("textedit")
+            app.test_answers.append({"text": "تاريخ التحرير 0.4", "size": 16, "family": "naskh"})
+            click(v, 0, ((rr[0] + rr[2]) / 2, (rr[1] + rr[3]) / 2))
+        check("in-place text edit queued", any(a.kind == "textedit" and "تحرير 0.4" in a.text
+                                               for a in v.doc.pages[0].annots))
+
+        content_imgs = []
+        try:
+            content_imgs = v.doc.list_content_images(0)
+        except Exception as exc:
+            log(f"WARN list_content_images: {exc}")
+        check("content image present", bool(content_imgs), str(content_imgs))
+        if content_imgs:
+            from waraq.core.inplace import ImageEdit
+            v.doc.add_image_edit(ImageEdit(page=0, xref=content_imgs[0]["xref"], action="delete", orig_rect=content_imgs[0]["rect"]))
+            check("content image delete queued", any(e.action == "delete" for e in v.doc.content_edits))
 
         kinds = [a.kind for a in v.doc.pages[0].annots]
         check("arabic text box", any(a.kind == "freetext" and a.text == AR_TEXT for a in v.doc.pages[0].annots))
@@ -304,6 +337,15 @@ def run(argv=None) -> int:
         # whiteout is visual only — the phrase remains in page 0
         page0_text = d2.page_text(0)
         check("whiteout left text in the file", "رقم الهاتف" in page0_text or "الهاتف" in page0_text, page0_text[200:400])
+        check("in-place original line removed", "تاريخ الإصدار" not in page0_text, page0_text[150:350])
+        check("in-place new text present", "تاريخ التحرير 0.4" in page0_text, page0_text[150:350])
+        leftover_imgs = []
+        try:
+            leftover_imgs = [im for im in d2.list_content_images(0)
+                             if im.get("width", 0) > 2 and im.get("height", 0) > 2]
+        except Exception:
+            leftover_imgs = ["error"]
+        check("content image removed on save", leftover_imgs == [], str(leftover_imgs))
         d2.close()
 
         pdf = pikepdf.open(edited)
