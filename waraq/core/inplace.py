@@ -1,4 +1,4 @@
-"""True in-place content edits for Waraq 0.4.0.
+"""True in-place content edits for Waraq (0.4.0 line replace, 0.6.0 paragraph reflow).
 
 Text replacement removes the original glyphs (PyMuPDF text-only redaction)
 and writes the new text into the page. It does not leave the old string
@@ -101,6 +101,12 @@ class TextReplacement:
     family: str = "naskh"
     color: Color = (0.0, 0.0, 0.0)
     old_text: str = ""
+    mode: str = "line"  # "line" | "paragraph"
+    align: str = "auto"  # left, center, right, justify, auto
+    leading: float = 0.0
+    overflow: str = "auto"  # auto, shrink, grow
+    first_baseline: float = 0.0  # PDF y-up, 0 = derive
+    first_indent: float = 0.0
 
 
 @dataclass
@@ -208,7 +214,11 @@ def apply_text_replacements(pdf_bytes: bytes, replacements: Sequence[TextReplace
             jobs = []
             for rep in reps:
                 hint = pdf_rect_to_fitz(rep.rect, h)
-                rects = _intersecting_span_rects(page, hint)
+                if getattr(rep, "mode", "line") == "paragraph":
+                    from waraq.core.reflow import spans_to_redact
+                    rects = spans_to_redact(page, hint)
+                else:
+                    rects = _intersecting_span_rects(page, hint)
                 union = rects[0]
                 for r in rects[1:]:
                     union |= r
@@ -237,6 +247,29 @@ def apply_text_replacements(pdf_bytes: bytes, replacements: Sequence[TextReplace
                     applied += 1
                     continue
                 fontname = f"WQ{pno}_{applied}"
+                if getattr(rep, "mode", "line") == "paragraph":
+                    from waraq.core.reflow import write_paragraph
+                    box = pdf_rect_to_fitz(rep.rect, h)
+                    base = None
+                    if getattr(rep, "first_baseline", 0):
+                        base = h - float(rep.first_baseline)
+                    align = (rep.align or "auto")
+                    if align == "auto":
+                        align = "right" if _has_arabic(rep.new_text) else "left"
+                    info = write_paragraph(
+                        page, box, rep.new_text, font_file,
+                        size=max(4.0, float(rep.size) or 12.0),
+                        color=rep.color or (0, 0, 0),
+                        align=align,
+                        leading=float(rep.leading or 0),
+                        overflow=rep.overflow or "auto",
+                        first_baseline=base,
+                        first_indent=float(getattr(rep, "first_indent", 0) or 0),
+                        fontname=fontname,
+                    )
+                    warnings.extend(info.get("warnings") or [])
+                    applied += 1
+                    continue
                 page.insert_font(fontname=fontname, fontfile=str(font_file))
                 shaped = _shape(rep.new_text)
                 size = max(4.0, float(rep.size) or 12.0)

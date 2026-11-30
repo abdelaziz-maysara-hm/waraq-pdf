@@ -156,6 +156,23 @@ def main(argv=None) -> int:
     if "مؤقت" in titles:
         print(f"FAIL: deleted bookmark still present: {titles}", file=sys.stderr)
         return 1
+    if len(wdoc) >= 3:
+        para = wdoc.page_text(len(wdoc) - 1)
+        if "lantern-oak" in para or "revised in version 0.6" not in para:
+            print("FAIL: English paragraph reflow missing or leftover on last page", file=sys.stderr)
+            print(para[:400], file=sys.stderr)
+            return 1
+        if "مشكاة-الزيتون" in para or "صندوق-الندى" not in para:
+            print("FAIL: Arabic paragraph reflow missing or leftover on last page", file=sys.stderr)
+            print(para[:500], file=sys.stderr)
+            return 1
+        if "overflow-kestrel" in para or "shrink-marigold" not in para:
+            print("FAIL: overflow shrink missing or leftover on last page", file=sys.stderr)
+            print(para[-400:], file=sys.stderr)
+            return 1
+        if "BELOW-OVERFLOW-MARKER" not in para or "BELOW-EN-MARKER" not in para:
+            print("FAIL: paragraph markers missing after reflow", file=sys.stderr)
+            return 1
     fdoc = fitz.open(edited)
     uri_ok = goto_ok = False
     for lk in fdoc[0].get_links() or []:

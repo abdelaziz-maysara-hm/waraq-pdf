@@ -24,7 +24,7 @@ class TextDialog(ctk.CTkToplevel):
     real result.)"""
 
     def __init__(self, master, app, text="", size=14.0, family="naskh", title_key="text_title",
-                 box=(240, 80)):
+                 box=(240, 80), overflow="auto", show_overflow=False):
         super().__init__(master)
         self.app = app
         self.title(i18n.raw(title_key))
@@ -59,6 +59,22 @@ class TextDialog(ctk.CTkToplevel):
                                           command=lambda v: self._changed(), font=app.app_font)
         self.fam_menu.set([k for k, v in self.fam_opts.items() if v == family][0])
         self.fam_menu.pack(side=side, padx=4)
+        self.overflow = overflow if overflow in ("auto", "shrink", "grow") else "auto"
+        self.ov_menu = None
+        if show_overflow:
+            ov_row = ctk.CTkFrame(self, fg_color="transparent")
+            ov_row.pack(fill="x", padx=14, pady=(6, 0))
+            ctk.CTkLabel(ov_row, text=t("overflow_label"), font=app.app_font).pack(side=side, padx=4)
+            self.ov_opts = {
+                t("overflow_auto"): "auto",
+                t("overflow_shrink"): "shrink",
+                t("overflow_grow"): "grow",
+            }
+            self.ov_menu = ctk.CTkOptionMenu(ov_row, values=list(self.ov_opts), width=260,
+                                             font=app.app_font)
+            inv = {v: k for k, v in self.ov_opts.items()}
+            self.ov_menu.set(inv.get(self.overflow, t("overflow_auto")))
+            self.ov_menu.pack(side=side, padx=4)
         ctk.CTkLabel(self, text=t("text_preview"), font=app.app_font, text_color="gray55").pack(
             anchor="e" if rtl else "w", padx=14, pady=(8, 0))
         self.prev = ctk.CTkLabel(self, text="", fg_color="white", corner_radius=4, width=440, height=90)
@@ -114,8 +130,12 @@ class TextDialog(ctk.CTkToplevel):
             pass
 
     def _ok(self):
+        overflow = self.overflow
+        if self.ov_menu is not None:
+            overflow = self.ov_opts.get(self.ov_menu.get(), self.overflow)
         self.result = {"text": self.get_text(), "size": float(self.size_menu.get()),
-                       "family": self.fam_opts.get(self.fam_menu.get(), "naskh")}
+                       "family": self.fam_opts.get(self.fam_menu.get(), "naskh"),
+                       "overflow": overflow}
         self.destroy()
 
 

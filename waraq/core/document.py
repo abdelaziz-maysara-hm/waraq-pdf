@@ -657,6 +657,21 @@ class Document:
         data = src.render_bytes or src.raw
         return [im for im in _list_images(data, ref.index, src.password)]
 
+    def list_paragraphs(self, i: int):
+        """Detected paragraphs on page i (PDF-space y-up rects and logical text)."""
+        from .reflow import detect_paragraphs
+        ref = self.pages[i]
+        if ref.src == "blank":
+            return []
+        src = self.sources[ref.src]
+        data = src.render_bytes or src.raw
+        return detect_paragraphs(data, ref.index, src.password)
+
+    def paragraph_at(self, i: int, x: float, y: float, tol: float = 4.0):
+        """Paragraph under PDF-space point (x, y), or None."""
+        from .reflow import paragraph_at as _at
+        return _at(self.list_paragraphs(i), x, y, tol)
+
     def add_image_edit(self, edit: ImageEdit):
         self._push()
         # Keep only the latest edit per (page, xref) so later ops do not
@@ -784,6 +799,12 @@ class Document:
                 text.append(TextReplacement(
                     page=k, rect=a.rect, new_text=a.text, size=a.size,
                     family=a.family or "naskh", color=a.color or (0, 0, 0),
+                    mode=getattr(a, "mode", "line") or "line",
+                    align=getattr(a, "align", "auto") or "auto",
+                    leading=float(getattr(a, "leading", 0) or 0),
+                    overflow=getattr(a, "overflow", "auto") or "auto",
+                    first_baseline=float(getattr(a, "first_baseline", 0) or 0),
+                    first_indent=float(getattr(a, "first_indent", 0) or 0),
                 ))
         for ed in self.content_edits:
             if ed.page not in loc:
