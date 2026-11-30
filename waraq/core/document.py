@@ -22,6 +22,8 @@ from . import forms as F
 from .errors import NeedsPasswordError, WaraqError, WrongPasswordError
 from .geom import PageGeom
 from .inplace import ImageEdit, InplaceResult, TextReplacement, apply_all, list_content_images as _list_images
+from .marks import HeaderFooterSpec, WatermarkSpec, apply_marks
+from .structure import Bookmark, FieldEdit, LinkEdit, apply_structure, list_links as _list_links
 
 
 def _uid() -> str:
@@ -131,6 +133,11 @@ class Document:
         self.pages: List[PageRef] = [PageRef("main", i, annots=tuple(imported.get(i, ()))) for i in range(n)]
         self.form_values: Dict[str, object] = {}
         self.content_edits: List[ImageEdit] = []
+        self.watermark: Optional[WatermarkSpec] = None
+        self.header_footer: Optional[HeaderFooterSpec] = None
+        self.link_edits: List[LinkEdit] = []
+        self.field_edits: List[FieldEdit] = []
+        self.bookmarks: Optional[List[Bookmark]] = None  # None = leave existing outline
         self.last_inplace: Optional[InplaceResult] = None
         self._undo: List[tuple] = []
         self._redo: List[tuple] = []
@@ -270,7 +277,13 @@ class Document:
         return [range_rects(tp, a, n) for a, n in find_all(self.page_text(i), query)]
 
     def outline(self):
-        """[(level, title, page position or None)] for the bookmarks panel."""
+        """[(level, title, page position or None)] for the bookmarks panel.
+
+        Levels are 0-based, matching pypdfium. When the user has edited the
+        outline in this session, that list is returned instead of the file's.
+        """
+        if self.bookmarks is not None:
+            return [(max(0, lv - 1), title, page) for lv, title, page in self.bookmarks]
         out = []
         pos = {}
         for k, ref in enumerate(self.pages):
@@ -293,7 +306,9 @@ class Document:
     # undo / redo
     # ------------------------------------------------------------------
     def _snapshot(self):
-        return (tuple(self.pages), dict(self.form_values), tuple(self.content_edits))
+        return (tuple(self.pages), dict(self.form_values), tuple(self.content_edits),
+                self.watermark, self.header_footer, tuple(self.link_edits),
+                tuple(self.field_edits), None if self.bookmarks is None else list(self.bookmarks))
 
     def _push(self):
         self._undo.append(self._snapshot())
@@ -308,12 +323,23 @@ class Document:
     def can_redo(self) -> bool:
         return bool(self._redo)
 
+    def _restore(self, snap):
+        pages, vals, edits, wm, hf, links, fields, bms = snap
+        self.pages = list(pages)
+        self.form_values = vals
+        self.content_edits = list(edits)
+        self.watermark = wm
+        self.header_footer = hf
+        self.link_edits = list(links)
+        self.field_edits = list(fields)
+        self.bookmarks = None if bms is None else list(bms)
+
     def undo(self) -> bool:
         if not self._undo:
             return False
         self._redo.append(self._snapshot())
-        pages, vals, edits = self._undo.pop()
-        self.pages, self.form_values, self.content_edits = list(pages), vals, list(edits)
+        snap = self._undo.pop()
+        self._restore(snap)
         self.dirty = True
         self._notify("undo")
         return True
@@ -322,8 +348,8 @@ class Document:
         if not self._redo:
             return False
         self._undo.append(self._snapshot())
-        pages, vals, edits = self._redo.pop()
-        self.pages, self.form_values, self.content_edits = list(pages), vals, list(edits)
+        snap = self._redo.pop()
+        self._restore(snap)
         self.dirty = True
         self._notify("redo")
         return True
@@ -387,7 +413,17 @@ class Document:
         if not keep:
             raise WaraqError("The result would have no pages", "no_pages")
         self._push()
+        dropped = set(idx)
+        inv = {}
+        new_i = 0
+        for old in range(len(keep) + len(dropped)):
+            if old in dropped:
+                continue
+            inv[old] = new_i
+            new_i += 1
         self.pages = keep
+        self._remap_image_edits(lambda pg: inv.get(pg))
+        self._remap_structure(lambda pg: inv.get(pg))
         self._notify("pages")
 
     def move_page(self, i: int, to: int):
@@ -401,6 +437,7 @@ class Document:
         p = self.pages.pop(i)
         self.pages.insert(to, p)
         self._remap_image_edits(lambda pg: inv.get(pg))
+        self._remap_structure(lambda pg: inv.get(pg))
         self._notify("pages")
 
     def duplicate_page(self, i: int):
@@ -629,6 +666,101 @@ class Document:
         self.content_edits.append(edit)
         self._notify("images")
 
+    def set_watermark(self, spec: Optional[WatermarkSpec]):
+        self._push()
+        self.watermark = spec
+        self._notify("marks")
+
+    def set_header_footer(self, spec: Optional[HeaderFooterSpec]):
+        self._push()
+        self.header_footer = spec
+        self._notify("marks")
+
+    def add_link_edit(self, edit: LinkEdit):
+        self._push()
+        self.link_edits.append(edit)
+        self._notify("links")
+
+    def add_field_edit(self, edit: FieldEdit):
+        self._push()
+        self.field_edits.append(edit)
+        self._notify("forms")
+
+    def list_page_links(self, i: int) -> list:
+        ref = self.pages[i]
+        if ref.src == "blank":
+            return []
+        src = self.sources[ref.src]
+        data = src.render_bytes or src.raw
+        links = [lk for lk in _list_links(data, ref.index, src.password)]
+        # Overlay queued edits for this output page.
+        pending = [e for e in self.link_edits if e.page == i]
+        if not pending:
+            return links
+        # Apply in order on a temporary copy of the list (rect identity).
+        out = list(links)
+        for e in pending:
+            if e.action == "add":
+                out.append({"index": -1, "kind": e.kind, "rect": e.rect,
+                            "uri": e.uri, "dest_page": e.dest_page, "pending": True})
+            elif e.action in ("update", "delete"):
+                kept = []
+                for lk in out:
+                    same = all(abs(a - b) < 1.5 for a, b in zip(lk["rect"], e.orig_rect or e.rect))
+                    if not same:
+                        kept.append(lk)
+                    elif e.action == "update":
+                        kept.append({"index": lk.get("index", -1), "kind": e.kind, "rect": e.rect,
+                                     "uri": e.uri, "dest_page": e.dest_page, "pending": True})
+                out = kept
+        return out
+
+    def copy_bookmarks(self) -> List[Bookmark]:
+        """Current outline as 1-based-level items, without marking it dirty."""
+        if self.bookmarks is not None:
+            return list(self.bookmarks)
+        return [(lv + 1, title, page if page is not None else 0)
+                for lv, title, page in self.outline()]
+
+    def set_bookmarks(self, items: List[Bookmark]):
+        self._push()
+        self.bookmarks = list(items)
+        self._notify("bookmarks")
+
+    def _remap_structure(self, mapper):
+        if self.link_edits:
+            remapped = []
+            for e in self.link_edits:
+                np = mapper(e.page)
+                if np is None:
+                    continue
+                dest = e.dest_page
+                if e.kind == "goto":
+                    nd = mapper(e.dest_page)
+                    dest = e.dest_page if nd is None else nd
+                remapped.append(LinkEdit(action=e.action, page=np, rect=e.rect, kind=e.kind,
+                                         uri=e.uri, dest_page=dest, orig_rect=e.orig_rect))
+            self.link_edits = remapped
+        if self.field_edits:
+            remapped = []
+            for e in self.field_edits:
+                np = mapper(e.page)
+                if np is None:
+                    continue
+                remapped.append(FieldEdit(action=e.action, page=np, rect=e.rect, kind=e.kind,
+                                          name=e.name, options=list(e.options), value=e.value,
+                                          multiline=e.multiline, orig_rect=e.orig_rect,
+                                          orig_name=e.orig_name))
+            self.field_edits = remapped
+        if self.bookmarks is not None:
+            kept = []
+            for lv, title, page in self.bookmarks:
+                np = mapper(page)
+                if np is None:
+                    continue
+                kept.append((lv, title, np))
+            self.bookmarks = kept
+
     def _remap_image_edits(self, mapper):
         remapped = []
         for e in self.content_edits:
@@ -663,6 +795,39 @@ class Document:
             ))
         return text, images
 
+    def _collect_links(self, positions: Sequence[int]) -> List[LinkEdit]:
+        loc = {pos: k for k, pos in enumerate(positions)}
+        out = []
+        for e in self.link_edits:
+            if e.page not in loc:
+                continue
+            dest = loc[e.dest_page] if e.kind == "goto" and e.dest_page in loc else e.dest_page
+            out.append(LinkEdit(action=e.action, page=loc[e.page], rect=e.rect, kind=e.kind,
+                                uri=e.uri, dest_page=dest, orig_rect=e.orig_rect))
+        return out
+
+    def _collect_fields(self, positions: Sequence[int]) -> List[FieldEdit]:
+        loc = {pos: k for k, pos in enumerate(positions)}
+        out = []
+        for e in self.field_edits:
+            if e.page not in loc:
+                continue
+            out.append(FieldEdit(action=e.action, page=loc[e.page], rect=e.rect, kind=e.kind,
+                                 name=e.name, options=list(e.options), value=e.value,
+                                 multiline=e.multiline, orig_rect=e.orig_rect,
+                                 orig_name=e.orig_name))
+        return out
+
+    def _collect_bookmarks(self, positions: Sequence[int]):
+        if self.bookmarks is None:
+            return None
+        loc = {pos: k for k, pos in enumerate(positions)}
+        out = []
+        for lv, title, page in self.bookmarks:
+            if page in loc:
+                out.append((lv, title, loc[page]))
+        return out
+
     def save(self, dst, flatten: bool = False, page_positions: Optional[Sequence[int]] = None,
              keep_password: bool = True, progress: Optional[Callable[[int, int], None]] = None) -> Path:
         """Write the edited document to ``dst`` safely.
@@ -684,17 +849,29 @@ class Document:
             enc = True   # keep the original password / permissions
         positions = list(range(len(self.pages))) if page_positions is None else list(page_positions)
         text_reps, img_edits = self._collect_inplace(positions)
+        need_marks = self.watermark is not None or self.header_footer is not None
+        need_struct = bool(self.link_edits or self.field_edits or self.bookmarks is not None)
         tmp = dst.with_name(dst.name + f".waraq-{os.getpid()}.tmp")
         try:
-            if text_reps or img_edits:
+            if text_reps or img_edits or need_marks or need_struct:
                 buf = io.BytesIO()
                 pdf.save(buf)
                 pdf.close()
                 pdf = None
-                result = apply_all(buf.getvalue(), text_reps, img_edits,
-                                   password=None)
-                self.last_inplace = result
-                pdf = pikepdf.open(io.BytesIO(result.pdf_bytes))
+                data = buf.getvalue()
+                if text_reps or img_edits:
+                    result = apply_all(data, text_reps, img_edits, password=None)
+                    self.last_inplace = result
+                    data = result.pdf_bytes
+                if need_marks:
+                    data = apply_marks(data, watermark=self.watermark,
+                                       header_footer=self.header_footer, password=None)
+                if need_struct:
+                    data = apply_structure(data, links=self._collect_links(positions),
+                                           fields=self._collect_fields(positions),
+                                           bookmarks=self._collect_bookmarks(positions),
+                                           password=None)
+                pdf = pikepdf.open(io.BytesIO(data))
             pdf.save(tmp, encryption=enc, object_stream_mode=pikepdf.ObjectStreamMode.generate)
             pdf.close()
             for o in others.values():

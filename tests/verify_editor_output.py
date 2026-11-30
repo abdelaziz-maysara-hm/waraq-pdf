@@ -118,6 +118,55 @@ def main(argv=None) -> int:
     if leftover:
         print(f"FAIL: content image still present after delete: {leftover}", file=sys.stderr)
         return 1
+    if "مسودة 0.5" not in page0:
+        print("FAIL: watermark text missing on page 0", file=sys.stderr)
+        print(page0[:400], file=sys.stderr)
+        return 1
+    if "تقرير" not in page0 or "DOC-0001" not in page0:
+        print("FAIL: header/footer/Bates missing on page 0", file=sys.stderr)
+        print(page0[:400], file=sys.stderr)
+        return 1
+    links = wdoc.list_page_links(0)
+    if not any(lk.get("uri") == "https://netsecatlas.com" for lk in links):
+        print(f"FAIL: URI link missing: {links}", file=sys.stderr)
+        return 1
+    if not any(lk.get("kind") == "goto" and lk.get("dest_page") == 1 for lk in links):
+        print(f"FAIL: go-to-page link missing: {links}", file=sys.stderr)
+        return 1
+    import pikepdf
+    from waraq.core.forms import list_fields
+    with pikepdf.open(edited) as pdf:
+        fields = {f.name: f for f in list_fields(pdf)}
+    needed_fields = ("full_name", "agree", "city", "gender", "sig1")
+    missing_f = [n for n in needed_fields if n not in fields]
+    if missing_f:
+        print(f"FAIL: missing form fields {missing_f} have {list(fields)}", file=sys.stderr)
+        return 1
+    if "عبد العزيز" not in str(fields["full_name"].value):
+        print(f"FAIL: text field value missing: {fields['full_name'].value!r}", file=sys.stderr)
+        return 1
+    if fields["sig1"].kind != "signature":
+        print(f"FAIL: sig1 is {fields['sig1'].kind}, not a signature placeholder", file=sys.stderr)
+        return 1
+    titles = [title for _, title, _ in wdoc.outline()]
+    for needle in ("مقدمة", "التفاصيل المحدّثة", "خاتمة"):
+        if needle not in titles:
+            print(f"FAIL: bookmark {needle!r} missing in {titles}", file=sys.stderr)
+            return 1
+    if "مؤقت" in titles:
+        print(f"FAIL: deleted bookmark still present: {titles}", file=sys.stderr)
+        return 1
+    fdoc = fitz.open(edited)
+    uri_ok = goto_ok = False
+    for lk in fdoc[0].get_links() or []:
+        if lk.get("kind") == fitz.LINK_URI and lk.get("uri") == "https://netsecatlas.com":
+            uri_ok = True
+        if lk.get("kind") == fitz.LINK_GOTO and lk.get("page") == 1:
+            goto_ok = True
+    fdoc.close()
+    if not (uri_ok and goto_ok):
+        print(f"FAIL: PyMuPDF links uri={uri_ok} goto={goto_ok}", file=sys.stderr)
+        return 1
     wdoc.close()
     print(f"PyMuPDF verification OK  {edited}  annots={sorted(names)}")
     report = out / "gui_drive_report.json"

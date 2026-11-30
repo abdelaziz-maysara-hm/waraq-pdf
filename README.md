@@ -2,7 +2,7 @@
 
 <div dir="rtl">
 
-**ورق** برنامج مجاني لملفات PDF على ويندوز. يعمل بدون إنترنت، ولا يرفع ملفاتك لأي مكان، ولا يضع علامة مائية. واجهته عربية أولًا، ويمكن تحويلها إلى الإنجليزية بزر واحد.
+**ورق** برنامج مجاني لملفات PDF على ويندوز. يعمل بدون إنترنت، ولا يرفع ملفاتك لأي مكان، ولا يضع من نفسه علامة مائية على ملفاتك. واجهته عربية أولًا، ويمكن تحويلها إلى الإنجليزية بزر واحد.
 
 ## الأدوات
 
@@ -25,9 +25,9 @@
 - **شاشة رئيسية** فيها زر فتح ملف، وسحب وإفلات، وبلاطات الأدوات، وقائمة الملفات الأخيرة (الاسم، آخر فتح، الحجم).
 - **العارض:** تبويبات لعدة ملفات، وتمرير متصل أو صفحة واحدة أو صفحتين (من اليمين لليسار للكتب العربية)، وتكبير وتصغير وملء العرض وملء الصفحة، وتدوير العرض، وصور مصغّرة وفهرس وقائمة تعليقات، وبحث عربي يتجاهل التشكيل وأشكال الألف والهمزة مع تظليل النتائج، وتحديد نص ونسخه، والانتقال لصفحة، ووضع ليلي، وعرض شرائح، وتمرير تلقائي، ولقطة لجزء من الصفحة، وطباعة.
 - **التعليقات (تبويب «تعليق»):** تظليل، وتسطير، وشطب، وملاحظات لاصقة، ومربع نص عربي متصل الحروف ومن اليمين لليسار بخطوط مدمجة، ورسم حر، ومستطيل، وشكل بيضاوي، وخط، وسهم، وأختام. كل هذه تُحفظ **تعليقات PDF حقيقية** يراها Acrobat وEdge وغيرهما، ويمكن تعديلها مرة أخرى في ورق.
-- **التحرير (تبويب «تحرير»):** تعديل نص موجود (يُحذف الأصل عند الحفظ ويُكتب النص الجديد)، وتحديد صور الصفحة الموجودة ونقلها أو استبدالها أو حذفها، وإضافة صورة، وتوقيع، وتغطية بالأبيض، وإخفاء نهائي (Redaction). البحث فيه استبدال واستبدال للكل.
+- **التحرير (تبويب «تحرير»):** تعديل نص موجود (يُحذف الأصل عند الحفظ ويُكتب النص الجديد)، وتحديد صور الصفحة الموجودة ونقلها أو استبدالها أو حذفها، وإضافة صورة، وتوقيع، وتغطية بالأبيض، وإخفاء نهائي (Redaction)، وإضافة روابط (عنوان ويب أو الانتقال إلى صفحة) وتعديلها أو حذفها. البحث فيه استبدال واستبدال للكل.
 - **الصفحات:** تدوير، وحذف، وإدراج صفحة فارغة، وإدراج من ملف PDF آخر، وتكرار، ونقل، واستخراج، وقص (CropBox). لوحة الترتيب تدعم سحب الصور المصغّرة لإعادة الترتيب.
-- **النماذج:** تعبئة حقول النماذج (AcroForm) بالعربي.
+- **النماذج:** تعبئة حقول AcroForm الموجودة بالعربي، وإنشاء حقول جديدة (نص، مربع اختيار، أزرار اختيار، قائمة منسدلة، حقل توقيع فارغ) وتعديلها أو حذفها.
 - تراجع وإعادة (حتى 200 خطوة). **الحفظ لا يستبدل الملف الذي فتحته بصمت:** Ctrl+S أو «حفظ» يطلبان اسمًا جديدًا (`-edited.pdf`) ما دمت ما زلت على الملف الأصلي. بعد الحفظ في ملف جديد، Ctrl+S يحدّث تلك النسخة. إن اخترت مسار الأصلي عمدًا في «حفظ باسم»، يسألك البرنامج قبل الاستبدال. الكتابة نفسها آمنة (ملف مؤقت ثم فحص ثم استبدال المسار المختار). الملف المشفّر يبقى مشفّرًا.
 
 ![المحرر](docs/screenshots/v_ar_06_editor.png)
@@ -51,8 +51,18 @@
 - **قص الصفحات** يضبط CropBox؛ المحتوى المقصوص يبقى داخل الملف إلا إذا أخفيته نهائيًا.
 - **نقل/استبدال صور المحتوى** قد لا يحافظ على مسارات القص أو ترتيب الطبقات تمامًا.
 - التعليقات التي أنشأتها برامج أخرى تُعرض كما هي، لكن لا يمكن تعديلها في ورق.
-- لا يضيف هذا الإصدار: إنشاء حقول نماذج جديدة، أو روابط، أو ترويسة/تذييل/علامة مائية/ترقيم Bates، أو تحرير الفهرس، أو توقيعًا رقميًا مشفّرًا، أو تحويل OCR إلى نص يمكن تحريره كفقرات. تحويل PDF إلى Word/صور والطباعة وتعبئة النماذج الموجودة ما زالت متاحة كما كانت.
+- لا يضيف إصدار 0.4.0: إنشاء حقول نماذج جديدة، أو روابط، أو ترويسة/تذييل/علامة مائية/ترقيم Bates، أو تحرير الفهرس، أو توقيعًا رقميًا مشفّرًا، أو تحويل OCR إلى نص يمكن تحريره كفقرات. تحويل PDF إلى Word/صور والطباعة وتعبئة النماذج الموجودة ما زالت متاحة كما كانت.
 - الطباعة تُرسل الملف إلى برنامج الطباعة في النظام.
+
+## الجديد في 0.5.0
+
+- **علامة مائية:** نص عربي أو إنجليزي، أو صورة، مع الشفافية والدوران ونطاق الصفحات، فوق محتوى الصفحة أو خلفه. تُكتب عند الحفظ. الوضع خلف الصفحة قد يُبقي العلامة تحت الرسوم الموجودة، ومسارات القص لا تُحفظ دائمًا.
+- **ترويسة وتذييل وترقيم Bates:** نص عربي أو إنجليزي، مع موضع (يسار/وسط/يمين) وحجم الخط ونطاق الصفحات. الرموز `{page}` و`{pages}` و`{bates}`. بادئة Bates ورقم البداية وعدد الخانات تُحدَّد في الحوار.
+- **الروابط:** إضافة رابط بعنوان ويب أو للانتقال إلى صفحة، برسم مستطيل على الصفحة، مع تعديل الرابط أو حذفه.
+- **النماذج:** إنشاء حقول جديدة (نص، مربع اختيار، أزرار اختيار، قائمة منسدلة، حقل توقيع فارغ) وتعديل الحقول الموجودة أو حذفها. تعبئة الحقول الموجودة ما زالت كما هي.
+- **الفهرس:** إنشاء علامات، وتعديل عناوينها (بما فيها العربية)، وحذفها، وإعادة ترتيبها، وتغيير مستواها أو الصفحة التي تشير إليها.
+
+ما يزال غير موجود ولا يُدَّعى في هذا الإصدار: **توقيع رقمي تشفيري** (ختم الصورة البصري وحقل التوقيع الفارغ فقط، وليسا توقيعًا قانونيًا)، وإعادة تدفق الفقرات كما في Word، وتحويل ناتج OCR إلى مقال قابل للتحرير.
 
 ## التشغيل
 
@@ -65,8 +75,8 @@
 ---
 
 **Waraq** ("paper") is a free, offline, Arabic-first PDF toolbox for Windows.
-It does not upload anything, adds no watermark, and has an Arabic/English UI with
-right-to-left layout.
+It does not upload anything, adds no watermark of its own, and has an
+Arabic/English UI with right-to-left layout.
 
 **Tools** (besides the viewer/editor below): merge · split (each / every N / ranges / extract) · organize pages with
 thumbnails (rotate, delete, reorder) · images ⇄ PDF · compress (3 presets) ·
@@ -81,8 +91,8 @@ The 0.2 release adds a PDFgear-style home screen, a viewer and an editor:
 - **Home:** open a file (button, drag-and-drop, double-click or a command-line
   argument), tool tiles, and a recent-files list.
 - **Viewer:** tabs, continuous, single and two-page modes (RTL page order in
-  Arabic), zoom / fit width / fit page, view rotation, thumbnails, bookmarks
-  and an annotation list. Arabic-aware search ignores harakat and
+  Arabic), zoom / fit width / fit page, view rotation, thumbnails, an
+  editable bookmark outline and an annotation list. Arabic-aware search ignores harakat and
   alef/hamza variants and highlights every hit. Also: text selection and
   copy, go to page, night mode, slide show, auto-scroll, a region screenshot
   and print.
@@ -93,11 +103,15 @@ The 0.2 release adds a PDFgear-style home screen, a viewer and an editor:
   after reopening.
 - **Edit:** in-place edit of existing text (the original is removed on save),
   select / move / replace / delete existing content images, add an image,
-  signature, whiteout and true redaction. Find can also replace or replace-all.
+  signature, whiteout and true redaction, and add / edit / delete links (a
+  web address or a go-to-page target) by drawing a rectangle. Find can also
+  replace or replace-all.
 - **Pages:** rotate, delete, insert a blank page, insert from a PDF,
   duplicate, move, extract and crop (CropBox). The organize board supports
   drag-and-drop reordering of thumbnails.
-- **Form:** AcroForm filling, including Arabic values.
+- **Form:** fill existing AcroForm fields (including Arabic values), and
+  create, edit or delete fields (text, checkbox, radio, dropdown, and an
+  empty signature placeholder).
 - **Saving:** undo/redo (200 steps). **Save never overwrites the file you
   opened silently.** Ctrl+S / Save asks for a new name (`-edited.pdf`) while
   you are still on the original. After you have saved to a new file, Ctrl+S
@@ -107,7 +121,7 @@ The 0.2 release adds a PDFgear-style home screen, a viewer and an editor:
 
 ![Viewer (English UI)](docs/screenshots/v_en_01_viewer.png)
 
-Limits of earlier releases are updated in 0.4.0 below. *Whiteout* is still
+Limits of earlier releases are updated in 0.4.0 and 0.5.0 below. *Whiteout* is still
 visual only. *Redact* really removes content, but it rasterizes the whole page
 at 200 dpi. Annotations made by other programs are shown, but Waraq cannot
 edit them. Print hands the file to the operating system. On Linux the Tk
@@ -134,11 +148,34 @@ do; Windows is unaffected.
   (clipped content is hidden but remains in the file unless you redact it).
 - Find supports replace and replace-all (applied on save, same as edit-text).
 
-Not in this release, and not claimed: creating new form fields, adding or
+Not in 0.4.0, and not claimed then: creating new form fields, adding or
 editing links, headers/footers/watermarks/Bates numbers, editing bookmarks,
 cryptographic digital signatures, or turning OCR output into a reflowing
 editable article. Filling existing AcroForm fields, export to Word/images,
 and print remain as they were.
+
+### New in 0.5.0
+
+- **Watermark:** Arabic or English text, or an image, with opacity, rotation,
+  a page range, and placement over or behind the page content. Written on
+  save. A mark placed behind the page may sit under existing drawings, and
+  clipping paths are not always kept.
+- **Header, footer and Bates numbers:** Arabic or English text, position
+  (left/center/right), font size, and a page range. Tokens: `{page}`,
+  `{pages}`, `{bates}`. The Bates prefix, start number and digit width are
+  set in the dialog.
+- **Links:** add a URL or go-to-page link by drawing a rectangle; existing
+  links can be edited or deleted.
+- **Form fields:** create text, checkbox, radio, dropdown and empty
+  signature-placeholder fields, and edit or delete existing ones. Filling
+  existing AcroForm fields is unchanged.
+- **Bookmarks:** create, rename (including Arabic titles), delete, reorder,
+  and change a bookmark's level or target page.
+
+Still not in this release, and not claimed: **cryptographic digital
+signatures** (the visual image stamp and the empty signature field are
+placeholders only, not a legal signature), Word-like paragraph reflow, or
+turning OCR output into a reflowing editable article.
 
 ### Why the Arabic extraction is different
 
@@ -170,5 +207,5 @@ tests on `windows-latest` and uploads `WaraqPDF.exe` as an artifact.
 
 ### Status
 
-Version 0.4.0. See [MANUAL.md](MANUAL.md#limitations) for known
+Version 0.5.0. See [MANUAL.md](MANUAL.md#limitations) for known
 limitations. Licence: **MIT** (see [LICENSE](LICENSE)). Third-party licences: [LICENSE-NOTE.md](LICENSE-NOTE.md).

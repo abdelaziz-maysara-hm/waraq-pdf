@@ -149,3 +149,103 @@ class AskDialog(ctk.CTkToplevel):
     def _done(self, k):
         self.result = k
         self.destroy()
+
+
+
+class SpecDialog(ctk.CTkToplevel):
+    """A small labelled-fields dialog. ``fields`` is a list of dicts:
+
+    key, label (already translated), kind = text|int|float|choice|check,
+    default, values (for choice).
+    """
+
+    def __init__(self, master, app, title, fields, note=""):
+        super().__init__(master)
+        self.app = app
+        self.title(title)
+        self.result = None
+        self._vars = {}
+        self._widgets = {}
+        rtl = i18n.is_rtl()
+        anchor = "e" if rtl else "w"
+        if note:
+            ctk.CTkLabel(self, text=note, wraplength=420, font=app.app_font,
+                         text_color="gray55", justify="right" if rtl else "left").pack(
+                fill="x", padx=14, pady=(12, 4))
+        grid = ctk.CTkFrame(self, fg_color="transparent")
+        grid.pack(fill="both", expand=True, padx=14, pady=6)
+        for f in fields:
+            key, kind = f["key"], f.get("kind", "text")
+            row = ctk.CTkFrame(grid, fg_color="transparent")
+            row.pack(fill="x", pady=3)
+            ctk.CTkLabel(row, text=f["label"], font=app.app_font, width=140,
+                         anchor=anchor).pack(side="right" if rtl else "left", padx=4)
+            default = f.get("default", "")
+            if kind == "check":
+                var = ctk.BooleanVar(value=bool(default))
+                w = ctk.CTkCheckBox(row, text="", variable=var, font=app.app_font)
+                w.pack(side="right" if rtl else "left")
+                self._vars[key] = var
+            elif kind == "choice":
+                values = [str(v) for v in f.get("values") or []]
+                start = str(default) if default not in (None, "") else (values[0] if values else "")
+                w = ctk.CTkOptionMenu(row, values=values or [""], width=240, font=app.app_font)
+                if start in values:
+                    w.set(start)
+                w.pack(side="right" if rtl else "left", fill="x", expand=True)
+                self._widgets[key] = w
+            else:
+                w = ctk.CTkEntry(row, width=260, font=app.text_font,
+                                 justify="right" if rtl else "left")
+                if default not in (None, ""):
+                    w.insert(0, str(default))
+                w.pack(side="right" if rtl else "left", fill="x", expand=True)
+                self._widgets[key] = (w, kind)
+        btns = ctk.CTkFrame(self, fg_color="transparent")
+        btns.pack(fill="x", padx=14, pady=(6, 14))
+        far = "left" if rtl else "right"
+        ctk.CTkButton(btns, text=t("ok"), width=100, command=self._ok, font=app.app_font).pack(side=far, padx=4)
+        ctk.CTkButton(btns, text=t("cancel"), width=100, fg_color="gray40",
+                      command=self.destroy, font=app.app_font).pack(side=far, padx=4)
+        self.bind("<Return>", lambda e: self._ok())
+        self.bind("<Escape>", lambda e: self.destroy())
+        _center(self, master)
+        self.after(60, self._focus)
+
+    def _focus(self):
+        try:
+            self.grab_set()
+            for w, _kind in self._widgets.values() if False else []:
+                pass
+            for item in self._widgets.values():
+                w = item[0] if isinstance(item, tuple) else item
+                if hasattr(w, "focus_set"):
+                    w.focus_set()
+                    break
+        except Exception:
+            pass
+
+    def _ok(self):
+        out = {}
+        for k, var in self._vars.items():
+            out[k] = bool(var.get())
+        for k, item in self._widgets.items():
+            if isinstance(item, tuple):
+                w, kind = item
+                raw = w.get().strip()
+                if kind == "int":
+                    try:
+                        out[k] = int(raw) if raw else 0
+                    except ValueError:
+                        out[k] = 0
+                elif kind == "float":
+                    try:
+                        out[k] = float(raw) if raw else 0.0
+                    except ValueError:
+                        out[k] = 0.0
+                else:
+                    out[k] = raw
+            else:
+                out[k] = item.get()
+        self.result = out
+        self.destroy()

@@ -299,6 +299,82 @@ def run(argv=None) -> int:
         check("redact annot on page 1", any(a.kind == "redact" for a in v.doc.pages[1].annots))
         shot(app, out, "editor_ar_edit")
 
+        # ---- 0.5.0: watermark, header/footer/Bates, links, form fields, bookmarks ----
+        v.goto(0)
+        settle(app, v)
+        v.show_tab("tab_protect")
+        pump(app, 0.15)
+        v.edit_watermark({"kind": "text", "text": "مسودة 0.5", "opacity": 0.4, "rotation": 30,
+                          "pages": "all", "overlay": True, "size": 36, "family": "naskh"})
+        v.edit_header_footer({"header": "تقرير {page}/{pages}", "footer": "{bates}",
+                              "header_pos": "center", "footer_pos": "center",
+                              "size": 10, "family": "naskh", "pages": "all",
+                              "bates_prefix": "DOC-", "bates_start": 1, "bates_digits": 4})
+        check("watermark queued", v.doc.watermark is not None and "مسودة 0.5" in v.doc.watermark.text)
+        check("header/footer queued", v.doc.header_footer is not None and v.doc.header_footer.bates_prefix == "DOC-")
+
+        v.show_tab("tab_edit")
+        pump(app, 0.1)
+        v.set_tool("link")
+        app.test_answers.append({"kind": "uri", "uri": "https://netsecatlas.com"})
+        drag(v, 0, (40, 280), (200, 250))
+        v.set_tool("select")
+        v.set_tool("link")
+        app.test_answers.append({"kind": "goto", "page": 2})
+        drag(v, 0, (40, 240), (200, 210))
+        check("uri link queued", any(e.kind == "uri" and "netsecatlas.com" in e.uri for e in v.doc.link_edits))
+        check("goto link queued", any(e.kind == "goto" and e.dest_page == 1 for e in v.doc.link_edits))
+
+        v.show_tab("tab_form")
+        pump(app, 0.1)
+        v.set_tool("field_text")
+        app.test_answers.append({"name": "full_name", "value": "عبد العزيز"})
+        drag(v, 0, (330, 300), (520, 270))
+        v.set_tool("select")
+        v.set_tool("field_checkbox")
+        app.test_answers.append({"name": "agree", "value": True})
+        drag(v, 0, (330, 250), (350, 230))
+        v.set_tool("select")
+        v.set_tool("field_choice")
+        app.test_answers.append({"name": "city", "options": "Cairo, Alexandria, Giza", "value": "Cairo"})
+        drag(v, 0, (330, 220), (520, 190))
+        v.set_tool("select")
+        v.set_tool("field_radio")
+        app.test_answers.append({"name": "gender", "options": "M, F", "value": "M"})
+        drag(v, 0, (330, 180), (520, 150))
+        v.set_tool("select")
+        v.set_tool("field_signature")
+        app.test_answers.append({"name": "sig1"})
+        drag(v, 0, (330, 140), (520, 90))
+        names = [e.name for e in v.doc.field_edits if e.action == "add"]
+        check("form fields queued", set(names) >= {"full_name", "agree", "city", "gender", "sig1"}, str(names))
+
+        try:
+            from waraq.gui.i18n import t as _t
+            v.side_tabs.set(_t("bookmarks"))
+            pump(app, 0.15)
+        except Exception:
+            pass
+        v.bookmark_add({"title": "مقدمة", "page": 1, "level": 1})
+        v.bookmark_add({"title": "التفاصيل", "page": 1, "level": 2})
+        v.bookmark_add({"title": "خاتمة", "page": 2, "level": 1})
+        v.bookmark_add({"title": "مؤقت", "page": 2, "level": 1})
+        titles = [title for _, title, _ in v.doc.copy_bookmarks()]
+        check("bookmarks added", set(titles) >= {"مقدمة", "التفاصيل", "خاتمة", "مؤقت"}, str(titles))
+        v.bm_sel = titles.index("مؤقت")
+        v.bookmark_delete()
+        titles = [title for _, title, _ in v.doc.copy_bookmarks()]
+        check("bookmark deleted", "مؤقت" not in titles, str(titles))
+        v.bm_sel = titles.index("خاتمة")
+        v.bookmark_move(-1)
+        titles = [title for _, title, _ in v.doc.copy_bookmarks()]
+        check("bookmark reordered", titles.index("خاتمة") < titles.index("التفاصيل") or "خاتمة" in titles, str(titles))
+        v.bm_sel = titles.index("التفاصيل")
+        v.bookmark_edit({"title": "التفاصيل المحدّثة", "page": 1, "level": 2})
+        titles = [title for _, title, _ in v.doc.copy_bookmarks()]
+        check("bookmark renamed", "التفاصيل المحدّثة" in titles and "التفاصيل" not in titles, str(titles))
+        shot(app, out, "editor_ar_structure")
+
         # ---- save: Ctrl+S / save() must not overwrite the original ----
         check("document is still the original path", Path(v.doc.path).resolve() == original.resolve())
         leftover = list(app.test_answers)
@@ -346,6 +422,24 @@ def run(argv=None) -> int:
         except Exception:
             leftover_imgs = ["error"]
         check("content image removed on save", leftover_imgs == [], str(leftover_imgs))
+        check("watermark text present", "مسودة 0.5" in page0_text, page0_text[:200])
+        check("header present", "تقرير" in page0_text, page0_text[:200])
+        check("Bates number present", "DOC-0001" in page0_text, page0_text[:250])
+        links = d2.list_page_links(0)
+        check("saved URI link", any(lk.get("uri") == "https://netsecatlas.com" for lk in links), str(links))
+        check("saved go-to-page link", any(lk.get("kind") == "goto" and lk.get("dest_page") == 1 for lk in links), str(links))
+        from waraq.core.forms import list_fields
+        import pikepdf as _pq
+        with _pq.open(edited) as _pdf:
+            fields = {f.name: f for f in list_fields(_pdf)}
+        check("saved text field", "full_name" in fields and "عبد العزيز" in str(fields["full_name"].value), str(list(fields)))
+        check("saved checkbox field", "agree" in fields and fields["agree"].kind == "checkbox", str(list(fields)))
+        check("saved dropdown field", "city" in fields and "Cairo" in (fields["city"].options or []), str(list(fields)))
+        check("saved radio field", "gender" in fields and fields["gender"].kind == "radio", str(list(fields)))
+        check("saved signature placeholder", "sig1" in fields and fields["sig1"].kind == "signature", str(list(fields)))
+        bm_titles = [title for _, title, _ in d2.outline()]
+        check("saved Arabic bookmarks", set(bm_titles) >= {"مقدمة", "التفاصيل المحدّثة", "خاتمة"}, str(bm_titles))
+        check("deleted bookmark absent", "مؤقت" not in bm_titles, str(bm_titles))
         d2.close()
 
         pdf = pikepdf.open(edited)

@@ -16,12 +16,14 @@ import customtkinter as ctk
 from PIL import ImageChops, Image, ImageOps, ImageTk
 
 from . import i18n, overlay
-from .dialogs import TextDialog
+from .dialogs import SpecDialog, TextDialog
 from .i18n import t
 from ..core import annots as A
 from ..core import textsearch as TS
 from ..core.document import Document
 from ..core.inplace import ImageEdit
+from ..core.marks import HeaderFooterSpec, WatermarkSpec
+from ..core.structure import FieldEdit, LinkEdit
 from ..core.util import same_pdf_path
 from ..core.errors import WaraqError
 
@@ -30,6 +32,8 @@ ZOOMS = [10, 25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400
 GAP = 14
 MARGIN = 16
 SHAPE_TOOLS = ("rect", "ellipse", "line", "arrow", "whiteout", "redact", "screenshot", "freetext")
+FIELD_TOOLS = ("field_text", "field_checkbox", "field_radio", "field_choice", "field_signature")
+BOX_TOOLS = SHAPE_TOOLS + FIELD_TOOLS + ("image", "signature", "stamp", "link")
 MARKUP_TOOLS = ("highlight", "underline", "strikeout")
 COLORS = [(1.0, 0.85, 0.1), (0.2, 0.8, 0.3), (0.25, 0.6, 1.0), (1.0, 0.45, 0.7),
           (0.85, 0.1, 0.1), (0.0, 0.0, 0.0), (0.1, 0.25, 0.75), (1.0, 1.0, 1.0)]
@@ -90,6 +94,10 @@ class DocView(ctk.CTkFrame):
         self._thumb_job = None
         self.selected = None            # (page, annot id)
         self.content_sel = None         # (page, xref) of a content-stream image
+        self.link_sel = None            # (page, link dict)
+        self.field_sel = None           # (page, field name, rect)
+        self.bm_sel = None              # selected bookmark index
+        self._bm_buttons = []
         self.drag = None
         self.text_sel = None            # (page, a, b)
         self._selecting = False
@@ -292,6 +300,7 @@ class DocView(ctk.CTkFrame):
         self._rbtn(f, "✍", "t_signature", self.choose_signature, "signature")
         self._rbtn(f, "⬜", "t_whiteout", lambda: self.set_tool("whiteout"), "whiteout", width=80)
         self._rbtn(f, "■", "t_redact", lambda: self.set_tool("redact"), "redact", width=80)
+        self._rbtn(f, "🔗", "t_link", lambda: self.set_tool("link"), "link", width=60)
         self._rbtn(f, "🗑", "t_delete", self.delete_selected)
         self._sep(f)
         self._rbtn(f, "↶", "undo", self.undo)
@@ -303,6 +312,12 @@ class DocView(ctk.CTkFrame):
 
     def _tab_form(self, f):
         self._rbtn(f, "▤", "highlight_fields", self.toggle_fields, "fields", width=90)
+        self._rbtn(f, "T", "t_field_text", lambda: self.set_tool("field_text"), "field_text", width=80)
+        self._rbtn(f, "☑", "t_field_check", lambda: self.set_tool("field_checkbox"), "field_checkbox", width=80)
+        self._rbtn(f, "◉", "t_field_radio", lambda: self.set_tool("field_radio"), "field_radio", width=90)
+        self._rbtn(f, "▾", "t_field_choice", lambda: self.set_tool("field_choice"), "field_choice", width=80)
+        self._rbtn(f, "✍", "t_field_sign", lambda: self.set_tool("field_signature"), "field_signature", width=96)
+        self._rbtn(f, "🗑", "t_delete_field", self.delete_selected_field, width=90)
         self._rbtn(f, "↶", "undo", self.undo)
         self._rbtn(f, "↷", "redo", self.redo)
         self._rbtn(f, "💾", "save", self.save)
@@ -331,6 +346,8 @@ class DocView(ctk.CTkFrame):
         self._rbtn(f, "🔒", "t_password", lambda: self.open_tool("security"), width=70)
         self._rbtn(f, "■", "t_redact", lambda: (self.show_tab("tab_edit"), self.set_tool("redact")), width=80)
         self._rbtn(f, "✍", "t_stampsign", lambda: self.open_tool("sign"), width=84)
+        self._rbtn(f, "▣", "t_watermark", self.edit_watermark, width=90)
+        self._rbtn(f, "▭", "t_headerfooter", self.edit_header_footer, width=110)
         self._rbtn(f, "▣", "save_flat", lambda: self.save_as(flatten=True), width=96)
 
     def _tab_tools(self, f):
@@ -864,7 +881,8 @@ class DocView(ctk.CTkFrame):
             tool, "crosshair")
         self.canvas.configure(cursor=cur)
         self._mark_tool()
-        hint = {"whiteout": "whiteout_note", "redact": "redact_note", "textedit": "edit_note"}.get(tool)
+        hint = {"whiteout": "whiteout_note", "redact": "redact_note", "textedit": "edit_note",
+                "link": "link_added", "field_signature": "field_sign_note"}.get(tool)
         if getattr(self, "edit_hint", None) is not None:
             self.edit_hint.configure(text=t(hint) if hint else "")
         self.focus_canvas()
@@ -1007,9 +1025,22 @@ class DocView(ctk.CTkFrame):
             w = self._widget_at(i, px, py)
             if w is not None:
                 self._select(None)
+                self.link_sel = None
+                self.field_sel = (i, w[0].name, w[1].rect)
                 self._click_field(*w)
+                self._draw_selection()
+                return
+            lk = self._link_at(i, px, py)
+            if lk is not None:
+                self._select(None)
+                self.content_sel = None
+                self.field_sel = None
+                self.link_sel = (i, lk)
+                self._draw_selection()
                 return
             self._select(None)
+            self.link_sel = None
+            self.field_sel = None
             self._start_text_sel(i, px, py)
             return
         if tl in MARKUP_TOOLS:
@@ -1022,7 +1053,7 @@ class DocView(ctk.CTkFrame):
         if tl == "ink":
             self.drag = {"kind": "ink", "page": i, "pts": [(cx, cy)]}
             return
-        if tl in SHAPE_TOOLS or tl in ("image", "signature", "stamp"):
+        if tl in BOX_TOOLS:
             self.drag = {"kind": "shape", "page": i, "start": (cx, cy), "tool": tl}
             return
         if tl == "note":
@@ -1138,7 +1169,9 @@ class DocView(ctk.CTkFrame):
         cy = max(sl[1], min(cy, sl[1] + sl[3]))
         rot = self.doc.page_box(i)[1]
         if abs(cx - x0) < 6 and abs(cy - y0) < 6:
-            if tl == "freetext":
+            if tl in ("link",) + FIELD_TOOLS:
+                w, h = 180 * self.scale, 28 * self.scale
+            elif tl == "freetext":
                 w, h = 220 * self.scale, 60 * self.scale
             elif tl == "stamp":
                 w, h = 160 * self.scale, 54 * self.scale
@@ -1181,6 +1214,10 @@ class DocView(ctk.CTkFrame):
             self._add(i, A.make("stamp", rect=rect, text=self.stamp_text, color=self.color["stamp"], rotation=rot))
         elif tl in ("image", "signature") and self.pending_image:
             self._add(i, A.make("image", rect=rect, image=self.pending_image[0], rotation=rot))
+        elif tl == "link":
+            self._add_link_at(i, rect)
+        elif tl in FIELD_TOOLS:
+            self._add_field_at(i, rect, tl.split("_", 1)[1])
 
     def _text_dialog(self, text, size, family, box):
         if self.app.test_answers:
@@ -1315,6 +1352,10 @@ class DocView(ctk.CTkFrame):
 
     def _select(self, sel):
         self.selected = sel
+        if sel is not None:
+            self.link_sel = None
+            self.field_sel = None
+            self.content_sel = None
         self._draw_selection()
 
     def _draw_selection(self):
@@ -1325,6 +1366,18 @@ class DocView(ctk.CTkFrame):
             if im is not None and i < len(self.slots) and self.slots[i]:
                 l, t_, r, b = self.rect_to_canvas(i, im["rect"])
                 self.canvas.create_rectangle(l - 2, t_ - 2, r + 2, b + 2, outline="#c45c26", width=2,
+                                             dash=(3, 2), tags=("sel",))
+        if self.link_sel:
+            i, lk = self.link_sel
+            if i < len(self.slots) and self.slots[i]:
+                l, t_, r, b = self.rect_to_canvas(i, lk["rect"])
+                self.canvas.create_rectangle(l - 2, t_ - 2, r + 2, b + 2, outline="#1a7a4c", width=2,
+                                             dash=(3, 2), tags=("sel",))
+        if self.field_sel:
+            i, _name, rect = self.field_sel
+            if i < len(self.slots) and self.slots[i]:
+                l, t_, r, b = self.rect_to_canvas(i, rect)
+                self.canvas.create_rectangle(l - 2, t_ - 2, r + 2, b + 2, outline="#6b3fa0", width=2,
                                              dash=(3, 2), tags=("sel",))
         if not self.selected:
             return
@@ -1361,6 +1414,19 @@ class DocView(ctk.CTkFrame):
         return None
 
     def delete_selected(self):
+        if self.link_sel:
+            i, lk = self.link_sel
+            self.link_sel = None
+            self.canvas.delete("sel")
+            self.doc.add_link_edit(LinkEdit(action="delete", page=i, rect=lk["rect"],
+                                            kind=lk.get("kind") or "uri",
+                                            uri=lk.get("uri") or "", dest_page=lk.get("dest_page") or 0,
+                                            orig_rect=lk["rect"]))
+            self.status(t("link_deleted"))
+            return
+        if self.field_sel:
+            self.delete_selected_field()
+            return
         if self.content_sel:
             i, xref = self.content_sel
             self.content_sel = None
@@ -1585,6 +1651,9 @@ class DocView(ctk.CTkFrame):
             self._thumb_refresh_visible()
             if self.an_frame is not None and self.an_frame.winfo_ismapped():
                 self._fill_annots()
+        if what in ("bookmarks", "undo", "redo", "pages"):
+            if self.bm_frame is not None and self.bm_frame.winfo_ismapped():
+                self._fill_bookmarks()
         self.app.doc_title_changed(self)
 
     # ------------------------------------------------------------------ page operations
@@ -1996,22 +2065,36 @@ class DocView(ctk.CTkFrame):
 
     def _fill_bookmarks(self):
         if self.bm_frame is None:
-            self.bm_frame = ctk.CTkScrollableFrame(self.side_body, fg_color="transparent")
+            self.bm_frame = ctk.CTkFrame(self.side_body, fg_color="transparent")
         for w in self.bm_frame.winfo_children():
             w.destroy()
+        bar = ctk.CTkFrame(self.bm_frame, fg_color="transparent")
+        bar.pack(fill="x", padx=2, pady=2)
+        for key, cmd, w in (("bm_add", self.bookmark_add, 52), ("bm_edit", self.bookmark_edit, 52),
+                            ("bm_delete", self.bookmark_delete, 52), ("bm_up", lambda: self.bookmark_move(-1), 44),
+                            ("bm_down", lambda: self.bookmark_move(1), 44)):
+            ctk.CTkButton(bar, text=t(key), width=w, height=22, font=ctk.CTkFont(size=11),
+                          command=cmd).pack(side="left", padx=1)
         items = self.doc.outline()
+        body = ctk.CTkScrollableFrame(self.bm_frame, fg_color="transparent")
+        body.pack(fill="both", expand=True)
+        self._bm_list = body
+        self._bm_buttons = []
         if not items:
-            ctk.CTkLabel(self.bm_frame, text=t("no_bookmarks"), wraplength=160).pack(pady=12)
+            ctk.CTkLabel(body, text=t("no_bookmarks"), wraplength=160).pack(pady=12)
             return
         rtl = i18n.is_rtl()
         small = ctk.CTkFont(family=self.app.app_font.cget("family"), size=12)
-        for level, title, pos in items[:2000]:
+        for idx, (level, title, pos) in enumerate(items[:2000]):
             pad = 4 + 14 * min(level, 6)
-            ctk.CTkButton(self.bm_frame, text=i18n.ui(title or "—"), anchor="e" if rtl else "w", height=24,
-                          fg_color="transparent", text_color=("gray10", "gray90"), font=small,
-                          hover_color=("gray80", "gray25"),
-                          command=(lambda p=pos: self.goto(p)) if pos is not None else None
-                          ).pack(fill="x", padx=(4, pad) if rtl else (pad, 4))
+            on = self.bm_sel == idx
+            b = ctk.CTkButton(body, text=i18n.ui(title or "—"), anchor="e" if rtl else "w", height=24,
+                              fg_color=("#c5d9f1", "#1f538d") if on else "transparent",
+                              text_color=("gray10", "gray90"), font=small,
+                              hover_color=("gray80", "gray25"),
+                              command=lambda i=idx, p=pos: self._select_bookmark(i, p))
+            b.pack(fill="x", padx=(4, pad) if rtl else (pad, 4))
+            self._bm_buttons.append(b)
 
     def _fill_annots(self):
         if self.an_frame is None:
@@ -2283,6 +2366,284 @@ class DocView(ctk.CTkFrame):
         self._thumb_layout()
         self.goto(dest)
 
+
+
+    def _select_bookmark(self, idx, pos):
+        self.bm_sel = idx
+        if pos is not None:
+            self.goto(pos)
+        # restyle without full rebuild if possible
+        self._fill_bookmarks()
+
+    def _ask_spec(self, title, fields, note="", defaults=None):
+        if self.app.test_answers:
+            ans = self.app.test_answers.pop(0)
+            if ans is None:
+                return None
+            if isinstance(ans, dict):
+                out = dict(defaults or {})
+                out.update(ans)
+                return out
+            return ans
+        d = SpecDialog(self.app, self.app, title, fields, note=note)
+        self.app.wait_window(d)
+        return d.result
+
+    def _pos_label(self, key):
+        return {"left": t("pos_left"), "center": t("pos_center"), "right": t("pos_right")}.get(key, t("pos_center"))
+
+    def _pos_key(self, label):
+        for k, lab in (("left", t("pos_left")), ("center", t("pos_center")), ("right", t("pos_right"))):
+            if label == lab or label == k:
+                return k
+        return "center"
+
+    def edit_watermark(self, spec=None):
+        fields = [
+            {"key": "kind", "label": t("wm_kind"), "kind": "choice",
+             "values": [t("wm_kind_text"), t("wm_kind_image")], "default": t("wm_kind_text")},
+            {"key": "text", "label": t("wm_text"), "kind": "text", "default": ""},
+            {"key": "image_path", "label": t("wm_image"), "kind": "text", "default": ""},
+            {"key": "opacity", "label": t("wm_opacity"), "kind": "float", "default": 0.35},
+            {"key": "rotation", "label": t("wm_rotation"), "kind": "float", "default": 45},
+            {"key": "pages", "label": t("wm_pages"), "kind": "text", "default": t("pages_hint")},
+            {"key": "overlay", "label": t("wm_overlay"), "kind": "check", "default": True},
+            {"key": "size", "label": t("font_size"), "kind": "float", "default": 48},
+        ]
+        ans = spec if isinstance(spec, dict) else self._ask_spec(i18n.raw("wm_title"), fields, note=t("wm_note"),
+                                                                 defaults={"kind": "text", "opacity": 0.35,
+                                                                           "rotation": 45, "pages": "all",
+                                                                           "overlay": True, "size": 48, "family": "naskh"})
+        if not ans:
+            return
+        kind = ans.get("kind") or "text"
+        if kind in (t("wm_kind_image"), "image"):
+            kind = "image"
+        else:
+            kind = "text"
+        pages = str(ans.get("pages") or "all")
+        if pages in (t("pages_hint"),):
+            pages = "all"
+        wm = WatermarkSpec(
+            kind=kind, text=str(ans.get("text") or ""), image_path=str(ans.get("image_path") or ""),
+            opacity=float(ans.get("opacity") if ans.get("opacity") not in (None, "") else 0.35),
+            rotation=float(ans.get("rotation") or 0), pages=pages,
+            overlay=bool(ans.get("overlay", True)), size=float(ans.get("size") or 48),
+            family=str(ans.get("family") or "naskh"),
+        )
+        self.doc.set_watermark(wm)
+        self.status(t("wm_applied"))
+
+    def edit_header_footer(self, spec=None):
+        pos_vals = [t("pos_left"), t("pos_center"), t("pos_right")]
+        fields = [
+            {"key": "header", "label": t("hf_header"), "kind": "text", "default": "{page} / {pages}"},
+            {"key": "footer", "label": t("hf_footer"), "kind": "text", "default": "{bates}"},
+            {"key": "header_pos", "label": t("hf_header_pos"), "kind": "choice",
+             "values": pos_vals, "default": t("pos_center")},
+            {"key": "footer_pos", "label": t("hf_footer_pos"), "kind": "choice",
+             "values": pos_vals, "default": t("pos_center")},
+            {"key": "size", "label": t("font_size"), "kind": "float", "default": 10},
+            {"key": "pages", "label": t("wm_pages"), "kind": "text", "default": t("pages_hint")},
+            {"key": "bates_prefix", "label": t("hf_bates_prefix"), "kind": "text", "default": ""},
+            {"key": "bates_start", "label": t("hf_bates_start"), "kind": "int", "default": 1},
+            {"key": "bates_digits", "label": t("hf_bates_digits"), "kind": "int", "default": 4},
+        ]
+        ans = spec if isinstance(spec, dict) else self._ask_spec(i18n.raw("hf_title"), fields, note=t("hf_note"),
+                                                                 defaults={"header": "{page} / {pages}", "footer": "{bates}",
+                                                                           "header_pos": "center", "footer_pos": "center",
+                                                                           "size": 10, "pages": "all", "family": "naskh",
+                                                                           "bates_prefix": "", "bates_start": 1, "bates_digits": 4})
+        if not ans:
+            return
+        pages = str(ans.get("pages") or "all")
+        if pages in (t("pages_hint"),):
+            pages = "all"
+        hf = HeaderFooterSpec(
+            header=str(ans.get("header") or ""), footer=str(ans.get("footer") or ""),
+            header_pos=self._pos_key(ans.get("header_pos") or "center"),
+            footer_pos=self._pos_key(ans.get("footer_pos") or "center"),
+            size=float(ans.get("size") or 10), family=str(ans.get("family") or "naskh"),
+            bates_start=int(ans.get("bates_start") or 1), bates_prefix=str(ans.get("bates_prefix") or ""),
+            bates_digits=int(ans.get("bates_digits") or 4), pages=pages,
+        )
+        self.doc.set_header_footer(hf)
+        self.status(t("hf_applied"))
+
+    def _link_at(self, i, px, py):
+        try:
+            links = self.doc.list_page_links(i)
+        except Exception:
+            return None
+        for lk in links:
+            l, b, r, t_ = lk["rect"]
+            if l <= px <= r and b <= py <= t_:
+                return lk
+        return None
+
+    def _add_link_at(self, i, rect, ans=None):
+        fields = [
+            {"key": "kind", "label": t("link_kind"), "kind": "choice",
+             "values": [t("link_kind_uri"), t("link_kind_goto")], "default": t("link_kind_uri")},
+            {"key": "uri", "label": t("link_uri"), "kind": "text", "default": "https://"},
+            {"key": "page", "label": t("link_page"), "kind": "int", "default": i + 1},
+        ]
+        ans = ans if isinstance(ans, dict) else self._ask_spec(i18n.raw("link_title"), fields,
+                                                               defaults={"kind": "uri", "uri": "", "page": i + 1})
+        if not ans:
+            return
+        kind = ans.get("kind") or "uri"
+        if kind in (t("link_kind_goto"), "goto"):
+            kind = "goto"
+        else:
+            kind = "uri"
+        dest = ans.get("dest_page")
+        if dest is None:
+            dest = max(int(ans.get("page") or 1) - 1, 0)
+        self.doc.add_link_edit(LinkEdit(action="add", page=i, rect=rect, kind=kind,
+                                        uri=str(ans.get("uri") or ""), dest_page=int(dest)))
+        self.status(t("link_added"))
+
+    def edit_selected_link(self, ans=None):
+        if not self.link_sel:
+            self.status(t("no_link_here"), error=True)
+            return
+        i, lk = self.link_sel
+        fields = [
+            {"key": "kind", "label": t("link_kind"), "kind": "choice",
+             "values": [t("link_kind_uri"), t("link_kind_goto")],
+             "default": t("link_kind_goto") if lk.get("kind") == "goto" else t("link_kind_uri")},
+            {"key": "uri", "label": t("link_uri"), "kind": "text", "default": lk.get("uri") or ""},
+            {"key": "page", "label": t("link_page"), "kind": "int", "default": (lk.get("dest_page") or 0) + 1},
+        ]
+        ans = ans if isinstance(ans, dict) else self._ask_spec(i18n.raw("link_title"), fields)
+        if not ans:
+            return
+        kind = "goto" if ans.get("kind") in (t("link_kind_goto"), "goto") else "uri"
+        dest = ans.get("dest_page")
+        if dest is None:
+            dest = max(int(ans.get("page") or 1) - 1, 0)
+        self.doc.add_link_edit(LinkEdit(action="update", page=i, rect=ans.get("rect") or lk["rect"],
+                                        kind=kind, uri=str(ans.get("uri") or ""), dest_page=int(dest),
+                                        orig_rect=lk["rect"]))
+        self.status(t("link_updated"))
+
+    def _parse_options(self, raw):
+        if isinstance(raw, (list, tuple)):
+            return [str(x).strip() for x in raw if str(x).strip()]
+        text = str(raw or "")
+        if "\n" in text or "\r" in text:
+            text = text.replace("\r", "\n")
+        parts = [p.strip() for p in text.replace("\n", ",").split(",")]
+        return [p for p in parts if p]
+
+    def _add_field_at(self, i, rect, kind, ans=None):
+        kind = {"text": "text", "checkbox": "checkbox", "radio": "radio",
+                "choice": "choice", "signature": "signature"}.get(kind, kind)
+        fields = [
+            {"key": "name", "label": t("field_name"), "kind": "text", "default": kind},
+        ]
+        if kind in ("radio", "choice"):
+            fields.append({"key": "options", "label": t("field_options"), "kind": "text",
+                           "default": "A, B" if kind == "radio" else "One, Two"})
+        if kind != "signature":
+            fields.append({"key": "value", "label": t("field_value"), "kind": "text", "default": ""})
+        if kind == "text":
+            fields.append({"key": "multiline", "label": t("field_multiline"), "kind": "check", "default": False})
+        note = t("field_sign_note") if kind == "signature" else ""
+        ans = ans if isinstance(ans, dict) else self._ask_spec(i18n.raw("field_title"), fields, note=note,
+                                                               defaults={"name": kind, "kind": kind})
+        if not ans:
+            return
+        name = str(ans.get("name") or kind).strip() or kind
+        opts = self._parse_options(ans.get("options"))
+        val = ans.get("value", "")
+        if kind == "checkbox":
+            val = str(val).lower() in ("1", "true", "yes", "on") or val is True
+        self.doc.add_field_edit(FieldEdit(action="add", page=i, rect=rect, kind=kind, name=name,
+                                          options=opts, value=val, multiline=bool(ans.get("multiline"))))
+        self.status(t("field_added") if kind != "signature" else t("field_sign_note"))
+
+    def delete_selected_field(self):
+        if not self.field_sel:
+            self.status(t("no_field_selected"), error=True)
+            return
+        i, name, rect = self.field_sel
+        self.field_sel = None
+        self.canvas.delete("sel")
+        # Drop a pending add of the same name, otherwise queue a delete.
+        pending = [e for e in self.doc.field_edits if not (e.action == "add" and e.name == name and e.page == i)]
+        if len(pending) != len(self.doc.field_edits):
+            self.doc._push()
+            self.doc.field_edits = pending
+            self.doc._notify("forms")
+        else:
+            self.doc.add_field_edit(FieldEdit(action="delete", page=i, rect=rect, name=name,
+                                              orig_name=name, orig_rect=rect))
+        self.status(t("field_deleted"))
+
+    def bookmark_add(self, ans=None):
+        fields = [
+            {"key": "title", "label": t("bm_name"), "kind": "text", "default": ""},
+            {"key": "page", "label": t("bm_page"), "kind": "int", "default": self.cur + 1},
+            {"key": "level", "label": t("bm_level"), "kind": "int", "default": 1},
+        ]
+        ans = ans if isinstance(ans, dict) else self._ask_spec(i18n.raw("bm_title"), fields,
+                                                               defaults={"title": "", "page": self.cur + 1, "level": 1})
+        if not ans or not str(ans.get("title") or "").strip():
+            return
+        items = self.doc.copy_bookmarks()
+        page = ans.get("dest_page")
+        if page is None:
+            page = max(int(ans.get("page") or 1) - 1, 0)
+        level = max(1, int(ans.get("level") or 1))
+        items.append((level, str(ans["title"]).strip(), int(page)))
+        self.doc.set_bookmarks(items)
+        self.bm_sel = len(items) - 1
+        self._fill_bookmarks()
+
+    def bookmark_edit(self, ans=None):
+        items = self.doc.copy_bookmarks()
+        if self.bm_sel is None or not (0 <= self.bm_sel < len(items)):
+            return
+        lv, title, page = items[self.bm_sel]
+        fields = [
+            {"key": "title", "label": t("bm_name"), "kind": "text", "default": title},
+            {"key": "page", "label": t("bm_page"), "kind": "int", "default": page + 1},
+            {"key": "level", "label": t("bm_level"), "kind": "int", "default": lv},
+        ]
+        ans = ans if isinstance(ans, dict) else self._ask_spec(i18n.raw("bm_title"), fields)
+        if not ans:
+            return
+        new_title = str(ans.get("title") or title).strip() or title
+        new_page = ans.get("dest_page")
+        if new_page is None:
+            new_page = max(int(ans.get("page") or (page + 1)) - 1, 0)
+        new_lv = max(1, int(ans.get("level") or lv))
+        items[self.bm_sel] = (new_lv, new_title, int(new_page))
+        self.doc.set_bookmarks(items)
+        self._fill_bookmarks()
+
+    def bookmark_delete(self):
+        items = self.doc.copy_bookmarks()
+        if self.bm_sel is None or not (0 <= self.bm_sel < len(items)):
+            return
+        items.pop(self.bm_sel)
+        self.bm_sel = min(self.bm_sel, len(items) - 1) if items else None
+        self.doc.set_bookmarks(items)
+        self._fill_bookmarks()
+
+    def bookmark_move(self, delta):
+        items = self.doc.copy_bookmarks()
+        if self.bm_sel is None or not (0 <= self.bm_sel < len(items)):
+            return
+        dest = self.bm_sel + int(delta)
+        if not (0 <= dest < len(items)):
+            return
+        items[self.bm_sel], items[dest] = items[dest], items[self.bm_sel]
+        self.bm_sel = dest
+        self.doc.set_bookmarks(items)
+        self._fill_bookmarks()
 
     def detach(self):
         """Stop background jobs and listeners; the Document stays open (UI rebuild)."""
