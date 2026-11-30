@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from waraq.core.document import Document
+from waraq.core.fonts import assets_dir
 from waraq.core.inplace import (
     ImageEdit,
     TextReplacement,
@@ -78,7 +79,7 @@ def test_english_inplace(tmp_path):
     d = fitz.open()
     page = d.new_page()
     page.insert_font(fontname="F0", fontfile=str(
-        Path("/workspace/apps/waraq-pdf/waraq/assets/fonts/NotoSans-Regular.ttf")
+        assets_dir() / "fonts" / "NotoSans-Regular.ttf"
     ))
     page.insert_textbox(fitz.Rect(72, 72, 400, 120), "The quick brown fox",
                         fontname="F0", fontsize=14)
@@ -154,7 +155,7 @@ def test_delete_and_replace_content_image(fx, tmp_path):
         page = d.new_page()
         page.insert_image(fitz.Rect(100, 100, 300, 250), filename=str(fx / "signature.jpg"))
         page.insert_font(fontname="F0", fontfile=str(
-            Path("/workspace/apps/waraq-pdf/waraq/assets/fonts/NotoSans-Regular.ttf")
+            assets_dir() / "fonts" / "NotoSans-Regular.ttf"
         ))
         page.insert_textbox(fitz.Rect(72, 400, 400, 440), "Caption under the photo",
                             fontname="F0", fontsize=12)
@@ -190,7 +191,7 @@ def test_apply_all_text_and_images(fx, tmp_path):
     page = d.new_page()
     page.insert_image(fitz.Rect(100, 100, 260, 220), filename=str(fx / "signature.jpg"))
     page.insert_font(fontname="F0", fontfile=str(
-        Path("/workspace/apps/waraq-pdf/waraq/assets/fonts/NotoSans-Regular.ttf")
+        assets_dir() / "fonts" / "NotoSans-Regular.ttf"
     ))
     page.insert_textbox(fitz.Rect(72, 400, 400, 440), "Caption under the photo",
                         fontname="F0", fontsize=12)
