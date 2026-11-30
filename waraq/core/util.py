@@ -118,3 +118,15 @@ def human_size(n: int) -> str:
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
         n /= 1024.0
     return str(n)
+
+
+def same_pdf_path(a, b) -> bool:
+    """True if ``a`` and ``b`` refer to the same file (after resolve)."""
+    if a is None or b is None:
+        return False
+    if not isinstance(a, (str, Path, os.PathLike)) or not isinstance(b, (str, Path, os.PathLike)):
+        return False
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except (OSError, TypeError, ValueError):
+        return os.path.normcase(os.path.abspath(str(a))) == os.path.normcase(os.path.abspath(str(b)))

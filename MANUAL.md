@@ -23,7 +23,7 @@
 ## العارض والمحرر
 كل ملف تفتحه يظهر في تبويب في الشريط العلوي. علامة «•» قبل الاسم تعني أن فيه تعديلات لم تُحفظ، وزر ✕ يغلق التبويب، وإذا كانت هناك تعديلات يسألك البرنامج قبل الإغلاق.
 
-- **الرئيسية:** حفظ (Ctrl+S)، حفظ باسم، تراجع (Ctrl+Z)، إعادة (Ctrl+Y)، تحديد، يد للتحريك، تكبير وتصغير (Ctrl+عجلة الفأرة)، ملء العرض، ملء الصفحة، صفحة واحدة أو صفحتان أو متصل، تدوير العرض (لا يغيّر الملف)، تمرير تلقائي، عرض شرائح (Esc للخروج)، لقطة لجزء من الصفحة تُحفظ كصورة PNG، بحث (Ctrl+F)، وضع ليلي، طباعة.
+- **الرئيسية:** حفظ (Ctrl+S) و«حفظ باسم». Ctrl+S **لا يستبدل الملف الذي فتحته بصمت** — يطلب اسمًا جديدًا (`-edited.pdf`) ما دمت على الملف الأصلي. بعد الحفظ في ملف جديد، Ctrl+S يحدّث تلك النسخة. إن اخترت مسار الأصلي في «حفظ باسم»، تظهر رسالة تأكيد. تراجع (Ctrl+Z)، إعادة (Ctrl+Y)، تحديد، يد للتحريك، تكبير وتصغير (Ctrl+عجلة الفأرة)، ملء العرض، ملء الصفحة، صفحة واحدة أو صفحتان أو متصل، تدوير العرض (لا يغيّر الملف)، تمرير تلقائي، عرض شرائح (Esc للخروج)، لقطة لجزء من الصفحة تُحفظ كصورة PNG، بحث (Ctrl+F)، وضع ليلي، طباعة.
 - **الشريط الجانبي:** الصفحات (اضغط لتنتقل، وCtrl أو Shift لتحديد أكثر من صفحة)، والفهرس، والتعليقات.
 - **البحث:** يتجاهل التشكيل والتطويل، ولا يفرّق بين أ/إ/آ/ا ولا بين ى/ي ولا بين ة/ه. كل النتائج تُظلَّل، والنتيجة الحالية بلون أغمق. استخدم «التالي» و«السابق» أو F3.
 - **تحديد النص:** اسحب بأداة التحديد ثم Ctrl+C. النقر المزدوج يحدد السطر.
@@ -101,6 +101,7 @@ WaraqPDF unlock in.pdf -o out.pdf --password 1234
   (public-key) encryption is not supported.
 - **Signature:** this is a visual stamp, not a cryptographic digital signature.
 - **Viewer / editor:**
+  - Save (Ctrl+S) does not overwrite the file you opened silently; it asks for a new name (`-edited.pdf`). After you have saved to a new file, Ctrl+S updates that copy. Choosing the original path in Save As requires confirmation.
   - *Edit text* is cover-and-replace: a white box plus new text, and the original text stays in the file underneath. There is no paragraph reflow.
   - *Whiteout* is visual only.
   - *Redact* removes content by rasterizing the whole page at 200 dpi, so that page loses selectable text.

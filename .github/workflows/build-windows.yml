@@ -74,6 +74,19 @@ jobs:
           if ($alive) { taskkill /PID $g.Id /T /F | Out-Null }
           if (-not $alive) { throw "exe exited while opening a PDF (code $($g.ExitCode))" }
 
+      - name: Frozen-exe editor GUI drive
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path win_shots\editor | Out-Null
+          $p = Start-Process -FilePath dist\WaraqPDF.exe -ArgumentList "--gui-drive","$pwd\win_shots\editor","--pdf","tests\_fixtures\arabic_reportlab.pdf","--image","tests\_fixtures\signature.jpg" -PassThru
+          if (-not $p.WaitForExit(480000)) { Stop-Process -Id $p.Id -Force; throw "editor gui-drive timed out" }
+          if (Test-Path win_shots\editor\gui_drive.txt) { Get-Content win_shots\editor\gui_drive.txt -Encoding utf8 }
+          if ($p.ExitCode -ne 0) { throw "editor gui-drive failed with $($p.ExitCode)" }
+
+      - name: Verify editor output with PyMuPDF
+        run: python tests/verify_editor_output.py win_shots/editor
+
       - name: Viewer/editor GUI drive from source (Windows rendering)
         timeout-minutes: 10
         shell: pwsh

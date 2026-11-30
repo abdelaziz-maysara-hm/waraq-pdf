@@ -1,0 +1,120 @@
+"""Re-open the --gui-drive output with PyMuPDF (run from CI, after the exe).
+
+    python tests/verify_editor_output.py OUTDIR
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import pymupdf as fitz  # PyMuPDF
+
+AR_TEXT = "مربع نص عربي — تحرير 0.3"
+EN_TEXT = "English text box — editor 0.3"
+NOTE_TEXT = "ملاحظة لاصقة"
+REDACT_WORD = "الفصل الأول"
+
+
+def _sha(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+
+def _pymupdf_annots(page):
+    """Yield (type_name, content) for each annotation. Safe on PyMuPDF 1.x and 2.x."""
+    out = []
+    annot = getattr(page, "first_annot", None)
+    if annot is None:
+        try:
+            annots = page.annots()
+        except Exception:
+            annots = None
+        if annots:
+            for a in annots:
+                try:
+                    typ = a.type
+                    name = typ[1] if isinstance(typ, tuple) else str(typ)
+                    content = (a.info or {}).get("content") or ""
+                    out.append((name.lstrip("/"), content))
+                except Exception:
+                    continue
+        return out
+    while annot is not None:
+        try:
+            typ = annot.type
+            name = typ[1] if isinstance(typ, tuple) else str(typ)
+            content = (annot.info or {}).get("content") or ""
+            out.append((name.lstrip("/"), content))
+        except Exception:
+            pass
+        annot = annot.next
+    return out
+
+def main(argv=None) -> int:
+    args = list(argv if argv is not None else sys.argv[1:])
+    if len(args) != 1:
+        print("usage: python tests/verify_editor_output.py OUTDIR", file=sys.stderr)
+        return 2
+    out = Path(args[0])
+    original = out / "original.pdf"
+    edited = out / "edited.pdf"
+    expected = (out / "original.sha256").read_text(encoding="ascii").split()[0]
+    if not original.is_file() or not edited.is_file():
+        print(f"FAIL: missing files in {out}", file=sys.stderr)
+        return 1
+    if _sha(original) != expected:
+        print("FAIL: original.pdf was modified", file=sys.stderr)
+        return 1
+    if edited.stat().st_size <= 1000:
+        print("FAIL: edited.pdf is too small", file=sys.stderr)
+        return 1
+
+    doc = fitz.open(edited)
+    assert doc.page_count >= 2
+    pairs = _pymupdf_annots(doc[0])
+    names = {name for name, _ in pairs}
+    needed = {"Highlight", "FreeText", "Ink", "Square", "Circle", "Text", "Stamp"}
+    missing = needed - names
+    if missing:
+        print(f"FAIL: missing annot types: {missing} (have {names})", file=sys.stderr)
+        return 1
+    contents = "\n".join(text for _, text in pairs)
+    for needle in (AR_TEXT, EN_TEXT, NOTE_TEXT):
+        if needle not in contents:
+            print(f"FAIL: missing text {needle!r} in annot contents:\n{contents}", file=sys.stderr)
+            return 1
+    # Rasterized redacted page should not contain the secret as extractable text
+    # in any form (logical or visual). Whiteout is checked with Waraq's extractor
+    # because PyMuPDF returns Arabic presentation forms.
+    page1_raw = doc[1].get_text("text")
+    doc.close()
+    if REDACT_WORD in page1_raw:
+        print(f"FAIL: redacted word still present on page 1 (PyMuPDF)\n{page1_raw}", file=sys.stderr)
+        return 1
+    from waraq.core.document import Document
+    wdoc = Document(edited)
+    if "رقم الهاتف" not in wdoc.page_text(0):
+        print("FAIL: whiteout should leave the text in the file", file=sys.stderr)
+        return 1
+    if REDACT_WORD in wdoc.page_text(1):
+        print("FAIL: redacted word still present on page 1 (Waraq extract)", file=sys.stderr)
+        return 1
+    wdoc.close()
+    print(f"PyMuPDF verification OK  {edited}  annots={sorted(names)}")
+    report = out / "gui_drive_report.json"
+    if report.is_file():
+        data = json.loads(report.read_text(encoding="utf-8"))
+        print(f"gui-drive report: {data.get('passed')}/{data.get('total')} passed")
+        if data.get("failed"):
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

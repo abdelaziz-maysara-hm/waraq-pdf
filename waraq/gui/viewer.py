@@ -21,6 +21,7 @@ from .i18n import t
 from ..core import annots as A
 from ..core import textsearch as TS
 from ..core.document import Document
+from ..core.util import same_pdf_path
 from ..core.errors import WaraqError
 
 PX_PER_PT = 96 / 72          # 100 % = real size on a 96 dpi screen
@@ -54,6 +55,8 @@ class DocView(ctk.CTkFrame):
         super().__init__(master, corner_radius=0, fg_color=("gray92", "gray14"))
         self.app = app
         self.doc = doc
+        # The file the user opened. Ctrl+S must not overwrite this silently.
+        self.opened_path = str(Path(doc.path).resolve()) if getattr(doc, "path", None) else None
         st = state or {}
         self.zoom = st.get("zoom", 100)
         self.fit = st.get("fit", "width")
@@ -1592,13 +1595,33 @@ class DocView(ctk.CTkFrame):
                                             initialdir=str(Path(self.doc.path).parent)) or None
 
     def save(self):
+        # Never overwrite the opened file silently. After a Save As to a
+        # new path, later Ctrl+S may update that copy.
+        if self.opened_path and same_pdf_path(self.doc.path, self.opened_path):
+            return self.save_as()
         return self._save_to(self.doc.path)
 
     def save_as(self, out=None, flatten=False):
         out = out or self._ask_save(Path(self.doc.path).stem + "-edited.pdf")
         if not out:
             return False
+        if self.opened_path and same_pdf_path(out, self.opened_path):
+            if not self._confirm_overwrite_original():
+                return False
         return self._save_to(out, flatten=flatten)
+
+    def _confirm_overwrite_original(self):
+        if self.app.test_answers:
+            ans = self.app.test_answers.pop(0)
+            return ans in (True, "overwrite", "yes")
+        from .dialogs import AskDialog
+        name = Path(self.opened_path).name if self.opened_path else ""
+        d = AskDialog(self.app, self.app, i18n.raw("overwrite_original_title"),
+                      t("overwrite_original_q", name=name),
+                      [("overwrite", t("overwrite_original"), True),
+                       (None, t("cancel"), False)])
+        self.app.wait_window(d)
+        return d.result == "overwrite"
 
     def _save_to(self, out, flatten=False):
         self.commit_fields()
