@@ -12,7 +12,11 @@ def _gui_files(args):
 
 
 def run():
-    files = _gui_files(sys.argv[1:])
+    args = sys.argv[1:]
+    if args and args[0] == "--gui-drive":
+        from .gui.editor_selftest import run as gui_drive
+        raise SystemExit(gui_drive(args[1:]))
+    files = _gui_files(args)
     if files is None:
         from .cli import main
         raise SystemExit(main())

@@ -28,9 +28,14 @@
 - **التحرير (تبويب «تحرير»):** تعديل نص موجود، وإضافة صورة، وتوقيع، وتغطية بالأبيض، وإخفاء نهائي (Redaction).
 - **الصفحات:** تدوير، وحذف، وإدراج صفحة فارغة، وإدراج من ملف PDF آخر، وتكرار، ونقل، واستخراج.
 - **النماذج:** تعبئة حقول النماذج (AcroForm) بالعربي.
-- تراجع وإعادة (حتى 200 خطوة)، وحفظ آمن: يُكتب الملف في ملف مؤقت ويُفحص أولًا ثم يحلّ محل الأصلي. الملف المشفّر يبقى مشفّرًا.
+- تراجع وإعادة (حتى 200 خطوة). **الحفظ لا يستبدل الملف الذي فتحته بصمت:** Ctrl+S أو «حفظ» يطلبان اسمًا جديدًا (`-edited.pdf`) ما دمت ما زلت على الملف الأصلي. بعد الحفظ في ملف جديد، Ctrl+S يحدّث تلك النسخة. إن اخترت مسار الأصلي عمدًا في «حفظ باسم»، يسألك البرنامج قبل الاستبدال. الكتابة نفسها آمنة (ملف مؤقت ثم فحص ثم استبدال المسار المختار). الملف المشفّر يبقى مشفّرًا.
 
 ![المحرر](docs/screenshots/v_ar_06_editor.png)
+
+## الجديد في 0.3.0
+
+- سلوك الحفظ أعلاه: لا يُستبدل الملف الأصلي بصمت.
+- اختبارات على الملف المجمّد في ويندوز تمرّن كل أدوات المحرر (مربع نص عربي وإنجليزي، صورة، تظليل، رسم حر، أشكال، ملاحظة لاصقة، تغطية، إخفاء نهائي، نقل، حذف، تراجع، حفظ)، ثم يُفتح الناتج بـ PyMuPDF للتحقق.
 
 ### حدود يجب أن تعرفها
 - **تعديل النص** ليس إعادة تدفق للفقرة كما في Word. البرنامج يغطي السطر بمستطيل أبيض ويكتب النص الجديد فوقه. **النص القديم يبقى داخل الملف** تحت الغطاء، فإذا كان سرًّا استخدم «إخفاء نهائي».
@@ -81,8 +86,12 @@ The 0.2 release adds a PDFgear-style home screen, a viewer and an editor:
 - **Pages:** rotate, delete, insert a blank page, insert from a PDF,
   duplicate, move and extract.
 - **Form:** AcroForm filling, including Arabic values.
-- **Saving:** undo/redo (200 steps) and a safe save (write to a temp file,
-  verify, replace). Encryption is kept.
+- **Saving:** undo/redo (200 steps). **Save never overwrites the file you
+  opened silently.** Ctrl+S / Save asks for a new name (`-edited.pdf`) while
+  you are still on the original. After you have saved to a new file, Ctrl+S
+  updates that copy. Choosing the original path in Save As requires
+  confirmation. The write itself is safe (temp file, verify, then replace
+  the chosen path). Encryption is kept.
 
 ![Viewer (English UI)](docs/screenshots/v_en_01_viewer.png)
 
@@ -93,6 +102,13 @@ at 200 dpi. Annotations made by other programs are shown, but Waraq cannot
 edit them. Print hands the file to the operating system. On Linux the Tk
 entry fields do not shape Arabic, although the page and the text-box preview
 do; Windows is unaffected.
+
+### New in 0.3.0
+
+- The save behaviour above: the original file is not overwritten silently.
+- Windows CI drives every editor tool on the frozen exe (Arabic and English
+  text boxes, image, highlight, ink, shapes, sticky note, whiteout, redact,
+  move, delete, undo, save) and reopens the output with PyMuPDF.
 
 ### Why the Arabic extraction is different
 
@@ -124,5 +140,5 @@ tests on `windows-latest` and uploads `WaraqPDF.exe` as an artifact.
 
 ### Status
 
-Version 0.2.1. See [MANUAL.md](MANUAL.md#limitations) for known
+Version 0.3.0. See [MANUAL.md](MANUAL.md#limitations) for known
 limitations. Licence: **MIT** (see [LICENSE](LICENSE)). Third-party licences: [LICENSE-NOTE.md](LICENSE-NOTE.md).
