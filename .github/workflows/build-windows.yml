@@ -37,7 +37,7 @@ jobs:
       - name: Build one-file exe
         run: >
           pyinstaller --noconfirm --onefile --windowed --name WaraqPDF
-          --collect-all customtkinter --collect-all pypdfium2 --collect-all tkinterdnd2 --collect-submodules winrt
+          --collect-all customtkinter --collect-all pypdfium2 --collect-all tkinterdnd2 --collect-all pymupdf --collect-submodules winrt
           --add-data "waraq/assets;waraq/assets"
           waraq_app.py
 

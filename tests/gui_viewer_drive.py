@@ -248,8 +248,8 @@ def run_ar():
     rr = TS.range_rects(v.doc.textpage(0), line, len("رقم الهاتف"))[0]
     v.set_tool("textedit"); app.test_answers.append({"text": "هاتف الدعم", "size": 18, "family": "naskh"})
     click(v, 0, ((rr[0] + rr[2]) / 2, (rr[1] + rr[3]) / 2))
-    check("ar text edit (cover-and-replace)", any(a.kind == "textedit" and a.text == "هاتف الدعم"
-                                                  for a in v.doc.pages[0].annots))
+    check("ar text edit queued", any(a.kind == "textedit" and a.text == "هاتف الدعم"
+                                     for a in v.doc.pages[0].annots))
     v.set_fit("page"); settle(app, v)
     shot(app, "v_ar_08_edit")
     # page ops on thumbnails
@@ -278,7 +278,13 @@ def run_ar():
     if shutil.which("pdftoppm"):
         subprocess.run(["pdftoppm", "-r", "80", "-f", "1", "-l", "1", "-png", "-singlefile", str(out),
                         str(SHOTS / "v_ar_12_saved_pdftoppm")], check=False)
-    check("ar annotations reloaded for editing", len(v.doc.pages[0].annots) == 13, str(len(v.doc.pages[0].annots)))
+    # textedit is baked into the page on save (true in-place), so it is not reloaded as an annot.
+    page0_text = v.doc.page_text(0)
+    # Page 0 of the 240p book repeats the body, so one "رقم الهاتف" remains.
+    check("ar in-place text replaced on save",
+          "هاتف الدعم" in page0_text and page0_text.count("رقم الهاتف") == 1,
+          f"phones={page0_text.count('رقم الهاتف')}  has_new={'هاتف الدعم' in page0_text}")
+    check("ar annotations reloaded for editing", len(v.doc.pages[0].annots) == 12, str(len(v.doc.pages[0].annots)))
     app.toggle_lang(); pump(app, 0.5)
     v2 = app.view
     check("language switch keeps the open document", v2 is not None and len(v2.doc) == 241 and

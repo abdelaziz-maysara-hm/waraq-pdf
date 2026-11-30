@@ -21,6 +21,7 @@ from . import annots as A
 from . import forms as F
 from .errors import NeedsPasswordError, WaraqError, WrongPasswordError
 from .geom import PageGeom
+from .inplace import ImageEdit, InplaceResult, TextReplacement, apply_all, list_content_images as _list_images
 
 
 def _uid() -> str:
@@ -129,6 +130,8 @@ class Document:
         self.sources: Dict[str, Source] = {"main": main}
         self.pages: List[PageRef] = [PageRef("main", i, annots=tuple(imported.get(i, ()))) for i in range(n)]
         self.form_values: Dict[str, object] = {}
+        self.content_edits: List[ImageEdit] = []
+        self.last_inplace: Optional[InplaceResult] = None
         self._undo: List[tuple] = []
         self._redo: List[tuple] = []
         self.dirty = False
@@ -290,7 +293,7 @@ class Document:
     # undo / redo
     # ------------------------------------------------------------------
     def _snapshot(self):
-        return (tuple(self.pages), dict(self.form_values))
+        return (tuple(self.pages), dict(self.form_values), tuple(self.content_edits))
 
     def _push(self):
         self._undo.append(self._snapshot())
@@ -309,8 +312,8 @@ class Document:
         if not self._undo:
             return False
         self._redo.append(self._snapshot())
-        pages, vals = self._undo.pop()
-        self.pages, self.form_values = list(pages), vals
+        pages, vals, edits = self._undo.pop()
+        self.pages, self.form_values, self.content_edits = list(pages), vals, list(edits)
         self.dirty = True
         self._notify("undo")
         return True
@@ -319,8 +322,8 @@ class Document:
         if not self._redo:
             return False
         self._undo.append(self._snapshot())
-        pages, vals = self._redo.pop()
-        self.pages, self.form_values = list(pages), vals
+        pages, vals, edits = self._redo.pop()
+        self.pages, self.form_values, self.content_edits = list(pages), vals, list(edits)
         self.dirty = True
         self._notify("redo")
         return True
@@ -391,8 +394,13 @@ class Document:
         if i == to or not (0 <= to < len(self.pages)):
             return
         self._push()
+        n = len(self.pages)
+        order = list(range(n))
+        order.insert(to, order.pop(i))
+        inv = {old: new for new, old in enumerate(order)}
         p = self.pages.pop(i)
         self.pages.insert(to, p)
+        self._remap_image_edits(lambda pg: inv.get(pg))
         self._notify("pages")
 
     def duplicate_page(self, i: int):
@@ -507,6 +515,8 @@ class Document:
             if ref.rot:
                 page.rotate(ref.rot, relative=True)
             for a in ref.annots:
+                if a.kind == "textedit":
+                    continue  # applied later as a true in-place replacement
                 A.write_annotation(pdf, page, a)
             if progress:
                 progress(k + 1, total)
@@ -600,6 +610,59 @@ class Document:
         if "/Fields" in af:
             af.Fields = prune(af.Fields)
 
+
+    def list_content_images(self, i: int) -> list:
+        """Content-stream images on page i (PDF-space rects), from the source bytes."""
+        ref = self.pages[i]
+        if ref.src == "blank":
+            return []
+        src = self.sources[ref.src]
+        data = src.render_bytes or src.raw
+        return [im for im in _list_images(data, ref.index, src.password)]
+
+    def add_image_edit(self, edit: ImageEdit):
+        self._push()
+        # Keep only the latest edit per (page, xref) so later ops do not
+        # target an xref that an earlier delete/move already consumed.
+        self.content_edits = [e for e in self.content_edits
+                              if not (e.page == edit.page and e.xref == edit.xref)]
+        self.content_edits.append(edit)
+        self._notify("images")
+
+    def _remap_image_edits(self, mapper):
+        remapped = []
+        for e in self.content_edits:
+            np = mapper(e.page)
+            if np is None:
+                continue
+            remapped.append(ImageEdit(page=np, xref=e.xref, action=e.action,
+                                      new_rect=e.new_rect, image_path=e.image_path,
+                                      orig_rect=e.orig_rect))
+        self.content_edits = remapped
+
+    def _collect_inplace(self, positions: Sequence[int]):
+        """Map current-document edits onto output page indices."""
+        text: list[TextReplacement] = []
+        images: list[ImageEdit] = []
+        loc = {pos: k for k, pos in enumerate(positions)}
+        for pos, k in loc.items():
+            for a in self.pages[pos].annots:
+                if a.kind != "textedit":
+                    continue
+                text.append(TextReplacement(
+                    page=k, rect=a.rect, new_text=a.text, size=a.size,
+                    family=a.family or "naskh", color=a.color or (0, 0, 0),
+                ))
+        for ed in self.content_edits:
+            if ed.page not in loc:
+                continue
+            images.append(ImageEdit(
+                page=loc[ed.page], xref=ed.xref, action=ed.action,
+                new_rect=ed.new_rect, image_path=ed.image_path,
+                orig_rect=ed.orig_rect,
+            ))
+        return text, images
+
     def save(self, dst, flatten: bool = False, page_positions: Optional[Sequence[int]] = None,
              keep_password: bool = True, progress: Optional[Callable[[int, int], None]] = None) -> Path:
         """Write the edited document to ``dst`` safely.
@@ -619,8 +682,19 @@ class Document:
         enc = False
         if keep_password and main.encrypted:
             enc = True   # keep the original password / permissions
+        positions = list(range(len(self.pages))) if page_positions is None else list(page_positions)
+        text_reps, img_edits = self._collect_inplace(positions)
         tmp = dst.with_name(dst.name + f".waraq-{os.getpid()}.tmp")
         try:
+            if text_reps or img_edits:
+                buf = io.BytesIO()
+                pdf.save(buf)
+                pdf.close()
+                pdf = None
+                result = apply_all(buf.getvalue(), text_reps, img_edits,
+                                   password=None)
+                self.last_inplace = result
+                pdf = pikepdf.open(io.BytesIO(result.pdf_bytes))
             pdf.save(tmp, encryption=enc, object_stream_mode=pikepdf.ObjectStreamMode.generate)
             pdf.close()
             for o in others.values():

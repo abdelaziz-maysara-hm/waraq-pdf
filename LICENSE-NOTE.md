@@ -3,12 +3,13 @@
 Waraq PDF's own code is released under the **MIT License** (see [LICENSE](LICENSE)).
 
 The third-party components below keep their own licences.
-**No AGPL code is used.** PyMuPDF and Ghostscript were deliberately avoided.
+From 0.4.0 the official Windows build **bundles PyMuPDF** (AGPL-3.0) for in-place text removal and content-image edits. Waraq's own code remains MIT. Redistributing a modified binary that includes PyMuPDF is subject to AGPL-3.0 for that component; the corresponding source for this project is the public repository. **Ghostscript is still not used.**
 
 | component | licence | notes |
 |---|---|---|
 | pypdf | BSD-3-Clause | |
 | pikepdf (+ qpdf) | MPL-2.0 (qpdf: Apache-2.0) | MPL is file-level copyleft; using it unmodified is fine |
+| PyMuPDF (pymupdf) | AGPL-3.0 | bundled in the official exe from 0.4.0 for true in-place text/image edits. Source: https://github.com/pymupdf/PyMuPDF |
 | pypdfium2 (+ PDFium) | Apache-2.0 / BSD-3-Clause | rendering, thumbnails |
 | pdfminer.six | MIT | glyph positions |
 | python-docx | MIT | |

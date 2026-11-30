@@ -169,15 +169,24 @@ class OrganizePanel(Panel):
         self.button(bar, "del_page", self.delete)
         self.button(bar, "move_prev", lambda: self.move(-1))
         self.button(bar, "move_next", lambda: self.move(1))
+        self.button(bar, "insert_blank", self.insert_blank)
+        self.button(bar, "insert_pdf", self.insert_pdf)
+        self.button(bar, "extract_sel", self.extract)
+        self.button(bar, "crop_page", self.crop)
+        hint = ctk.CTkLabel(self.body, text=t("org_drag_hint"), font=self.font,
+                            text_color="gray55")
+        hint.pack(anchor="e" if i18n.is_rtl() else "w", pady=(2, 0))
         self.grid_box = ctk.CTkScrollableFrame(self.body, height=360)
         self.grid_box.pack(fill="both", expand=True, pady=4)
         r = self.row()
         self.button(r, "save_as", self.save, primary=True)
         self.pw = None
-        self.thumbs = []     # PIL images by source index
-        self.ops = []        # list of [index, rotation]
-        self.sel = set()     # positions in ops
+        self.thumbs = []     # PIL images by source key (src, index)
+        self.thumb_key = {}  # (source, index) -> PIL
+        self.ops = []        # list of dicts: index, rot, crop, source
+        self.sel = set()
         self._ctk_images = []
+        self._drag = None    # {start, pos, tile}
 
     def load(self, path=None):
         src = path or self.file.get()
@@ -196,20 +205,40 @@ class OrganizePanel(Panel):
 
         def done(res):
             self.thumbs, _rots = res
-            self.ops = [[i, 0] for i in range(len(self.thumbs))]
+            self.thumb_key = {(None, i): im for i, im in enumerate(self.thumbs)}
+            self.ops = [{"index": i, "rot": 0, "crop": None, "source": None}
+                        for i in range(len(self.thumbs))]
             self.sel = set()
             self.redraw()
             self.set_status(t("files_n", n=1, p=len(self.ops)))
 
         self.run_task(work, done)
 
+    def _thumb_for(self, op):
+        key = (op["source"], op["index"])
+        if op["index"] == -1:
+            im = Image.new("RGB", (self.THUMB, int(self.THUMB * 1.4)), "#f3f3f3")
+            return im
+        im = self.thumb_key.get(key)
+        if im is None and op["source"]:
+            try:
+                ths = render.thumbnails(op["source"], self.THUMB, None)
+                for i, img in enumerate(ths):
+                    self.thumb_key[(op["source"], i)] = img
+                im = self.thumb_key.get(key)
+            except Exception:
+                im = Image.new("RGB", (self.THUMB, self.THUMB), "#ddd")
+        return im or Image.new("RGB", (self.THUMB, self.THUMB), "#ddd")
+
     def redraw(self):
         for w in self.grid_box.winfo_children():
             w.destroy()
         self._ctk_images = []
         cols = 5
-        for pos, (idx, rot) in enumerate(self.ops):
-            im = self.thumbs[idx]
+        self._tiles = []
+        for pos, op in enumerate(self.ops):
+            im = self._thumb_for(op)
+            rot = op["rot"]
             if rot:
                 im = im.rotate(-rot, expand=True)
             im = ImageOps.expand(im, border=1, fill="#888888")
@@ -220,14 +249,67 @@ class OrganizePanel(Panel):
                                 border_color="#2fa4ff" if selected else ("gray80", "gray25"))
             r, c = divmod(pos, cols)
             if i18n.is_rtl():
-                c = cols - 1 - c  # Arabic books run right to left
+                c = cols - 1 - c
             tile.grid(row=r, column=c, padx=6, pady=6, sticky="n")
             lab = ctk.CTkLabel(tile, image=cimg, text="")
             lab.pack(padx=6, pady=(6, 2))
-            cap = ctk.CTkLabel(tile, text=t("page_n", n=idx + 1) + (f"  {rot}°" if rot else ""), font=self.font)
+            if op["index"] == -1:
+                cap_txt = t("pg_insert_blank") if "pg_insert_blank" in i18n.STRINGS or True else "blank"
+                try:
+                    cap_txt = t("insert_blank")
+                except Exception:
+                    cap_txt = "blank"
+            elif op["source"]:
+                cap_txt = Path(op["source"]).name + f" #{op['index'] + 1}"
+            else:
+                cap_txt = t("page_n", n=op["index"] + 1)
+            if rot:
+                cap_txt += f"  {rot}°"
+            if op.get("crop"):
+                cap_txt += "  ✂"
+            cap = ctk.CTkLabel(tile, text=cap_txt, font=self.font)
             cap.pack(pady=(0, 4))
             for w in (tile, lab, cap):
-                w.bind("<Button-1>", lambda e, p=pos: self.toggle(p))
+                w.bind("<Button-1>", lambda e, p=pos: self._press(e, p))
+                w.bind("<B1-Motion>", lambda e, p=pos: self._motion(e, p))
+                w.bind("<ButtonRelease-1>", lambda e, p=pos: self._release(e, p))
+            self._tiles.append(tile)
+
+    def _press(self, e, pos):
+        self._drag = {"start": pos, "moved": False, "x": e.x_root, "y": e.y_root}
+
+    def _motion(self, e, pos):
+        if not self._drag:
+            return
+        if abs(e.x_root - self._drag["x"]) + abs(e.y_root - self._drag["y"]) > 8:
+            self._drag["moved"] = True
+
+    def _drop_index(self, e):
+        # nearest tile by root coordinates
+        best, best_d = None, 10**9
+        for i, tile in enumerate(getattr(self, "_tiles", [])):
+            try:
+                x = tile.winfo_rootx() + tile.winfo_width() / 2
+                y = tile.winfo_rooty() + tile.winfo_height() / 2
+            except Exception:
+                continue
+            d = (e.x_root - x) ** 2 + (e.y_root - y) ** 2
+            if d < best_d:
+                best, best_d = i, d
+        return best
+
+    def _release(self, e, pos):
+        drag = self._drag
+        self._drag = None
+        if drag and drag.get("moved"):
+            dest = self._drop_index(e)
+            if dest is not None and dest != drag["start"]:
+                op = self.ops.pop(drag["start"])
+                self.ops.insert(dest, op)
+                self.sel = {dest}
+                self.redraw()
+                return
+        self.toggle(pos)
 
     def toggle(self, pos):
         self.sel.symmetric_difference_update({pos})
@@ -239,7 +321,7 @@ class OrganizePanel(Panel):
 
     def rotate(self, d):
         for p in self.sel:
-            self.ops[p][1] = (self.ops[p][1] + d) % 360
+            self.ops[p]["rot"] = (self.ops[p]["rot"] + d) % 360
         self.redraw()
 
     def delete(self):
@@ -257,6 +339,116 @@ class OrganizePanel(Panel):
             self.sel = {q}
             self.redraw()
 
+    def insert_blank(self):
+        at = (max(self.sel) + 1) if self.sel else len(self.ops)
+        self.ops.insert(at, {"index": -1, "rot": 0, "crop": None, "source": None})
+        self.sel = {at}
+        self.redraw()
+
+    def insert_pdf(self):
+        path = filedialog.askopenfilename(filetypes=PDF_TYPES)
+        if not path:
+            return
+        try:
+            n = pages.page_count(path)
+        except Exception as exc:
+            return self.set_status(str(exc), error=True)
+        at = (max(self.sel) + 1) if self.sel else len(self.ops)
+        new = [{"index": i, "rot": 0, "crop": None, "source": path} for i in range(n)]
+        self.ops[at:at] = new
+        self.sel = set(range(at, at + n))
+        self.redraw()
+
+    def extract(self, out=None):
+        if not self.sel:
+            return self.set_status(t("err_no_pages"), error=True)
+        src = self.file.get()
+        out = out or self.ask_save(_stem(src) + "-extract.pdf", ".pdf", PDF_TYPES)
+        if not out:
+            return
+        ops = [self._to_pageop(self.ops[p]) for p in sorted(self.sel)]
+        self.run_task(lambda prog: pages.organize(src, out, ops, self.pw),
+                      lambda n: self.saved(out, t("files_n", n=1, p=n)))
+
+    def crop(self):
+        if len(self.sel) != 1:
+            return self.set_status(t("org_drag_hint"), error=True)
+        pos = next(iter(self.sel))
+        op = self.ops[pos]
+        im = self._thumb_for(op)
+        win = ctk.CTkToplevel(self)
+        win.title(t("crop_title"))
+        win.geometry("420x520")
+        ctk.CTkLabel(win, text=t("crop_note"), wraplength=380, font=self.font).pack(padx=12, pady=8)
+        # margins as percentages of width/height
+        vars_ = {k: ctk.DoubleVar(value=0) for k in ("l", "r", "b", "t")}
+        preview = ctk.CTkLabel(win, text="")
+        preview.pack(pady=6)
+        state = {"cimg": None}
+
+        def refresh(*_):
+            w, h = im.size
+            l = int(w * vars_["l"].get() / 100)
+            r = int(w * (1 - vars_["r"].get() / 100))
+            top = int(h * vars_["t"].get() / 100)
+            bot = int(h * (1 - vars_["b"].get() / 100))
+            if r - l < 8 or bot - top < 8:
+                return
+            cropped = im.crop((l, top, r, bot))
+            cropped = ImageOps.expand(cropped, border=1, fill="#2fa4ff")
+            state["cimg"] = ctk.CTkImage(light_image=cropped, dark_image=cropped, size=cropped.size)
+            preview.configure(image=state["cimg"])
+
+        for key, label in (("t", "↑"), ("l", "←"), ("r", "→"), ("b", "↓")):
+            row = ctk.CTkFrame(win, fg_color="transparent")
+            row.pack(fill="x", padx=16, pady=2)
+            ctk.CTkLabel(row, text=label, width=24).pack(side="left")
+            ctk.CTkSlider(row, from_=0, to=40, variable=vars_[key], command=refresh).pack(
+                side="left", fill="x", expand=True)
+        refresh()
+
+        def apply():
+            # Convert percent margins on the thumbnail to a PDF crop box.
+            # We don't have the exact page size here; use a typical box from
+            # the source when available, else scale from the thumb aspect.
+            src = op["source"] or self.file.get()
+            try:
+                box = pages.info(src, self.pw if not op["source"] else None)
+                # info() may not include crop; fall back
+                wpt, hpt = 595.0, 842.0
+            except Exception:
+                wpt, hpt = 595.0, 842.0
+            try:
+                from ..core.pages import open_reader
+            except Exception:
+                open_reader = None
+            try:
+                rdr = pages.open_reader(src, self.pw if not op["source"] else None) if hasattr(pages, 'open_reader') else None
+            except Exception:
+                rdr = None
+            # Use mediabox of that page when we can
+            wpt, hpt = 595.0, 842.0
+            try:
+                from waraq.core.util import open_reader as _or
+                rdr = _or(src, self.pw if not op["source"] else None)
+                idx = 0 if op["index"] < 0 else op["index"]
+                mb = rdr.pages[idx].mediabox
+                wpt, hpt = float(mb.width), float(mb.height)
+            except Exception:
+                pass
+            l = wpt * vars_["l"].get() / 100
+            rgt = wpt * (1 - vars_["r"].get() / 100)
+            top = hpt * (1 - vars_["t"].get() / 100)
+            bot = hpt * vars_["b"].get() / 100
+            op["crop"] = (l, bot, rgt, top)
+            win.destroy()
+            self.redraw()
+
+        ctk.CTkButton(win, text=t("crop_apply"), command=apply).pack(pady=10)
+
+    def _to_pageop(self, op):
+        return pages.PageOp(op["index"], op["rot"], op.get("crop"), op.get("source"))
+
     def save(self, out=None):
         src = self.file.get()
         if not self.ops:
@@ -264,7 +456,7 @@ class OrganizePanel(Panel):
         out = out or self.ask_save(_stem(src) + "-organized.pdf", ".pdf", PDF_TYPES)
         if not out:
             return
-        ops = [pages.PageOp(i, r) for i, r in self.ops]
+        ops = [self._to_pageop(o) for o in self.ops]
         self.run_task(lambda prog: pages.organize(src, out, ops, self.pw),
                       lambda n: self.saved(out, t("files_n", n=1, p=n)))
 

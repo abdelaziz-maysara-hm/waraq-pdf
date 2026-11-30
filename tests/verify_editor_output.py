@@ -105,6 +105,19 @@ def main(argv=None) -> int:
     if REDACT_WORD in wdoc.page_text(1):
         print("FAIL: redacted word still present on page 1 (Waraq extract)", file=sys.stderr)
         return 1
+    page0 = wdoc.page_text(0)
+    if "تاريخ الإصدار" in page0:
+        print("FAIL: in-place original line still present on page 0", file=sys.stderr)
+        return 1
+    if "تاريخ التحرير 0.4" not in page0:
+        print("FAIL: in-place new text missing on page 0", file=sys.stderr)
+        print(page0[150:400], file=sys.stderr)
+        return 1
+    leftover = [im for im in wdoc.list_content_images(0)
+                if im.get("width", 0) > 2 and im.get("height", 0) > 2]
+    if leftover:
+        print(f"FAIL: content image still present after delete: {leftover}", file=sys.stderr)
+        return 1
     wdoc.close()
     print(f"PyMuPDF verification OK  {edited}  annots={sorted(names)}")
     report = out / "gui_drive_report.json"

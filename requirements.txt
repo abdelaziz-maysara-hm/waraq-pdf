@@ -17,3 +17,4 @@ winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"
 winrt-Windows.Foundation>=2.0; sys_platform == "win32"
 winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
 tkinterdnd2>=0.4
+pymupdf>=1.24

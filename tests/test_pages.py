@@ -82,3 +82,22 @@ def test_output_same_as_input_is_safe(fx, tmp_path):
     shutil.copy(fx / "english_50p.pdf", p)
     pages.delete(p, p, "1")
     assert len(PdfReader(str(p)).pages) == 49
+
+
+def test_organize_blank_and_crop(fx, tmp_path):
+    src = fx / "arabic_reportlab.pdf"
+    out = tmp_path / "org.pdf"
+    from waraq.core.pages import PageOp, organize, page_count
+    n = page_count(src)
+    ops = [
+        PageOp(0),
+        PageOp(-1),  # blank
+        PageOp(0, crop=(50, 50, 400, 700)),
+    ]
+    got = organize(src, out, ops)
+    assert got == 3
+    assert page_count(out) == 3
+    from pypdf import PdfReader
+    r = PdfReader(str(out))
+    box = r.pages[2].cropbox
+    assert abs(float(box.left) - 50) < 1 or abs(float(box.lower_left[0]) - 50) < 1

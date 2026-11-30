@@ -109,29 +109,57 @@ def split(src, out_dir, mode: str = "each", ranges: Optional[str] = None,
 
 @dataclass
 class PageOp:
-    """One page of the output: source page index (0-based) + extra rotation."""
+    """One page of the output: source page index (0-based) + extra rotation.
+
+    ``index`` of -1 inserts a blank page (same size as the previous page, or A4).
+    ``crop`` is an optional CropBox in PDF points (l, b, r, t). Cropping hides
+    margins; the clipped content remains in the file unless the user redacts it.
+    ``source`` is an optional second PDF path; None means the primary ``src``.
+    """
     index: int
     rotate: int = 0
+    crop: Optional[Tuple[float, float, float, float]] = None
+    source: Optional[str] = None
 
 
-def organize(src, dst, ops: Sequence[PageOp], password: Optional[str] = None) -> int:
+def organize(src, dst, ops: Sequence[PageOp], password: Optional[str] = None,
+             extra_passwords: Optional[Dict[str, Optional[str]]] = None) -> int:
     """Write ``dst`` with pages in the order/rotation given by ``ops``.
 
-    This single primitive powers rotate, delete and reorder.
+    This single primitive powers rotate, delete, reorder, insert-blank, and crop.
     """
     if not ops:
         raise WaraqError("The result would have no pages", "no_pages")
-    r = open_reader(src, password)
-    n = len(r.pages)
+    readers = {None: open_reader(src, password)}
+    extra_passwords = extra_passwords or {}
     w = PdfWriter()
+    last_size = (595.27, 841.89)
     for op in ops:
-        if not 0 <= op.index < n:
-            raise WaraqError(f"page {op.index + 1} does not exist", "bad_range")
         if op.rotate % 90:
             raise WaraqError("rotation must be a multiple of 90", "bad_rotation")
-        page = w.add_page(r.pages[op.index])
+        if op.index == -1:
+            w.add_blank_page(width=last_size[0], height=last_size[1])
+            page = w.pages[-1]
+        else:
+            key = op.source
+            if key not in readers:
+                readers[key] = open_reader(key, extra_passwords.get(key))
+            rdr = readers[key]
+            n = len(rdr.pages)
+            if not 0 <= op.index < n:
+                raise WaraqError(f"page {op.index + 1} does not exist", "bad_range")
+            page = w.add_page(rdr.pages[op.index])
+            box = page.mediabox
+            last_size = (float(box.width), float(box.height))
         if op.rotate % 360:
             page.rotate(op.rotate % 360)
+        if op.crop:
+            l, b, r, t = op.crop
+            try:
+                page.cropbox.lower_left = (l, b)
+                page.cropbox.upper_right = (r, t)
+            except Exception:
+                page.cropbox = [l, b, r, t]
     write_pdf(w, dst)
     return len(w.pages)
 
