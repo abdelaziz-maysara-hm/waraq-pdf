@@ -17,6 +17,7 @@ from pypdf import PdfReader  # noqa: E402
 
 from waraq.gui.app import App  # noqa: E402
 from waraq.core import pages as P, security  # noqa: E402
+from waraq.core.ocr import get_engine  # noqa: E402
 
 FIX = ROOT / "tests" / "_fixtures"
 SHOTS = ROOT / "docs" / "screenshots"
@@ -142,13 +143,25 @@ def run(lang):
           f"{sum(a == b for a, b in zip(src, got))}/{len(src)} exact")
     cv.extract(str(FIX / "arabic_scanned.pdf")); app.wait_idle(60)
     shot(app, f"{sfx}_07_convert_scanned_ocr")
-    check(f"{lang} pdf->word scanned auto-OCR", cv.pages and cv.pages[0].ocr, cv.status_var.get())
+    ocr_available = False
+    try:
+        eng = get_engine()
+        ocr_available = bool(eng and eng.available())
+    except Exception:
+        ocr_available = False
+    if ocr_available:
+        check(f"{lang} pdf->word scanned auto-OCR", cv.pages and cv.pages[0].ocr, cv.status_var.get())
+    else:
+        print(f"SKIP {lang} pdf->word scanned auto-OCR (no OCR engine)", flush=True)
 
     # OCR
     oc = app.show("ocr")
     oc.run(str(FIX / "arabic_scanned.pdf")); app.wait_idle(60)
     shot(app, f"{sfx}_08_ocr")
-    check(f"{lang} ocr", oc.result and "برنامج" in oc.result[0])
+    if ocr_available:
+        check(f"{lang} ocr", oc.result and "برنامج" in oc.result[0])
+    else:
+        print(f"SKIP {lang} ocr (no OCR engine)", flush=True)
 
     # sign
     sg = app.show("sign")
