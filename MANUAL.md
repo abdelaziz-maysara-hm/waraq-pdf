@@ -46,7 +46,7 @@
 ![النماذج](docs/screenshots/v_ar_10_form.png)
 
 ### حدود العارض والمحرر
-- **تعديل النص** يعمل على السطر المحدد وليس إعادة تدفق للفقرة. عند الحفظ يُحذف النص الأصلي ويُكتب الجديد. الخط الأصلي قد يُستبدل بخط مدمج إذا كان مجزّأً. إذا كان الهدف إخفاء معلومة حساسة دون بديل، استخدم «إخفاء نهائي».
+- **تعديل النص** يفتح الفقرة كلها في صندوق واحد. عند الحفظ تُحذف الحروف الأصلية ويُعاد لفّ النص داخل المستطيل الأصلي مع المحاذاة (بما فيها الضبط إن أمكن) والتباعد وحجم الخط ولونه. العربية من اليمين لليسار مع التشكيل والاتجاه الثنائي، مع دعم الخلط بين العربية والإنجليزية. إن كان النص أطول يُصغَّر الخط أو يُوسَّع المستطيل إلى أسفل، مع تنبيه إن كان التوسيع سيغطي محتوى تحته؛ لا تُحذف الكلمات الزائدة في صمت. الخط الأصلي قد يُستبدل بخط مدمج إذا كان مجزّأً. إعادة اللفّ تبقى داخل عمود الفقرة ولا تنتقل إلى الصفحة التالية ولا تدور حول صورة في وسط الفقرة. إذا كان الهدف إخفاء معلومة حساسة دون بديل، استخدم «إخفاء نهائي».
 - **صور المحتوى** يمكن نقلها أو استبدالها أو حذفها؛ مسارات القص وترتيب الطبقات قد لا تُحفظ تمامًا.
 - **قص الصفحات** يضبط CropBox فقط؛ المحتوى المقصوص يبقى في الملف ما لم تستخدم الإخفاء النهائي.
 - **التغطية بالأبيض** شكلية فقط.
@@ -108,7 +108,7 @@ WaraqPDF unlock in.pdf -o out.pdf --password 1234
 - **Signature:** this is a visual stamp, not a cryptographic digital signature.
 - **Viewer / editor:**
   - Save (Ctrl+S) does not overwrite the file you opened silently; it asks for a new name (`-edited.pdf`). After you have saved to a new file, Ctrl+S updates that copy. Choosing the original path in Save As requires confirmation.
-  - *Edit text* removes the original line on save and writes the new text in its place. There is no paragraph reflow. A subset or unusual font often cannot be reused; Waraq then uses a bundled font (Amiri/Noto) and says so.
+  - *Edit text* opens the whole paragraph as one box. On save the original glyphs are removed and the new text is rewrapped inside the original rectangle, keeping alignment (including justified when it can be detected), line spacing, size and colour. Arabic is shaped and bidirectionally reordered; mixed Arabic/English is supported. If the new text is longer, Waraq shrinks the font or grows the box downward, and warns if growth would overlap content below — leftover words are never silently clipped. A subset or unusual font often cannot be reused; Waraq then uses a bundled font (Amiri/Noto) and says so. Reflow stays inside the original paragraph column: it does not continue on the next page or flow around a mid-paragraph image. Tables, irregular columns and widely spaced lines may still be edited line by line.
   - Existing content images can be moved, replaced or deleted. Clipping and z-order may not be preserved exactly.
   - Page crop sets the CropBox only; clipped content remains in the file unless you redact it.
   - *Whiteout* is visual only.
@@ -119,7 +119,7 @@ WaraqPDF unlock in.pdf -o out.pdf --password 1234
   - Links are URL or go-to-page rectangles; they are written on save.
   - New form fields (text, checkbox, radio, dropdown, empty signature placeholder) and bookmark outline edits are written on save. Radio buttons that share a name form a group.
   - The empty signature field and the visual image stamp are not cryptographic digital signatures, and not a legal signature. Cryptographic signing is not in this release.
-  - Not in 0.5.0: cryptographic signatures, or OCR-to-reflowing-text.
+  - Not in 0.6.0: cryptographic signatures, or turning OCR output into a reflowing article.
   - Print uses the OS "print" verb of the default PDF app.
   - On Linux, Tk entry fields show Arabic unshaped (the page and dialog preview are correct).
   - Very large pages are rendered on demand, and about 100 MB of page bitmaps are cached.

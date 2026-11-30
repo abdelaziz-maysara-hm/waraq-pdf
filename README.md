@@ -62,7 +62,15 @@
 - **النماذج:** إنشاء حقول جديدة (نص، مربع اختيار، أزرار اختيار، قائمة منسدلة، حقل توقيع فارغ) وتعديل الحقول الموجودة أو حذفها. تعبئة الحقول الموجودة ما زالت كما هي.
 - **الفهرس:** إنشاء علامات، وتعديل عناوينها (بما فيها العربية)، وحذفها، وإعادة ترتيبها، وتغيير مستواها أو الصفحة التي تشير إليها.
 
-ما يزال غير موجود ولا يُدَّعى في هذا الإصدار: **توقيع رقمي تشفيري** (ختم الصورة البصري وحقل التوقيع الفارغ فقط، وليسا توقيعًا قانونيًا)، وإعادة تدفق الفقرات كما في Word، وتحويل ناتج OCR إلى مقال قابل للتحرير.
+ما يزال غير موجود في 0.5.0 ولا يُدَّعى فيه: **توقيع رقمي تشفيري** (ختم الصورة البصري وحقل التوقيع الفارغ فقط، وليسا توقيعًا قانونيًا)، وإعادة تدفق الفقرات كما في Word، وتحويل ناتج OCR إلى مقال قابل للتحرير.
+
+## الجديد في 0.6.0
+
+- **إعادة تدفق الفقرة عند التعديل:** النقر بأداة تعديل النص يفتح الفقرة كلها في صندوق واحد (تُجمع الأسطر حسب كتل PyMuPDF والمحاذاة والتباعد واتجاه الكتابة). عند الحفظ تُحذف الحروف الأصلية ويُعاد لفّ النص الجديد داخل المستطيل الأصلي مع المحاذاة (بما فيها الضبط إن أمكن) والتباعد وحجم الخط ولونه. العربية من اليمين لليسار مع التشكيل والاتجاه الثنائي، والخلط بين العربية والإنجليزية. إن كان النص أطول يمكن تصغير الخط أو توسيع المستطيل إلى أسفل، مع تنبيه إن كان التوسيع سيغطي محتوى تحته؛ لا تُحذف الكلمات الزائدة في صمت. إن تعذر إعادة استخدام الخط الأصلي يبقى الإفصاح كما كان (أميري/نوتو المدمجان).
+
+حدود هذه الميزة: إعادة اللفّ تتم داخل عمود الفقرة الأصلية، ولا تنتقل إلى الصفحة التالية ولا تدور حول صورة في وسط الفقرة. الجداول والأعمدة غير المنتظمة والنص على مسار قد تُكتشف كأسطر منفصلة. الأسطر المتباعدة جدًا (نحو مسافة مزدوجة) قد تُعدَّل سطرًا سطرًا. محاذاة الضبط والتمديد الأصليان قد لا يُطابقان الملف حرفيًا. الفقرة ذات السطرين إذا كان آخرهما شبه ممتلئ قد تُفتح كسطرين. الفقرة لا تُعاد كتابتها عبر صفحات متعددة.
+
+ما يزال غير موجود ولا يُدَّعى في هذا الإصدار: **توقيع رقمي تشفيري** (ختم الصورة البصري وحقل التوقيع الفارغ فقط، وليسا توقيعًا قانونيًا)، وتحويل ناتج OCR إلى مقال يعاد تدفقه كمستند كامل.
 
 ## التشغيل
 
@@ -121,7 +129,7 @@ The 0.2 release adds a PDFgear-style home screen, a viewer and an editor:
 
 ![Viewer (English UI)](docs/screenshots/v_en_01_viewer.png)
 
-Limits of earlier releases are updated in 0.4.0 and 0.5.0 below. *Whiteout* is still
+Limits of earlier releases are updated in 0.4.0, 0.5.0 and 0.6.0 below. *Whiteout* is still
 visual only. *Redact* really removes content, but it rasterizes the whole page
 at 200 dpi. Annotations made by other programs are shown, but Waraq cannot
 edit them. Print hands the file to the operating system. On Linux the Tk
@@ -172,10 +180,31 @@ and print remain as they were.
 - **Bookmarks:** create, rename (including Arabic titles), delete, reorder,
   and change a bookmark's level or target page.
 
+### New in 0.6.0
+
+- **Paragraph reflow when editing text:** the Edit text tool opens a whole
+  paragraph as one box (lines are grouped from PyMuPDF blocks, alignment,
+  line spacing and writing direction). On save the original glyphs are
+  removed and the new text is wrapped into the original rectangle, keeping
+  alignment (justified when it can be detected), line spacing, font size and
+  colour. Arabic is written right-to-left with proper shaping and bidi;
+  mixed Arabic/English is supported. If the new text is longer, Waraq can
+  shrink the font or grow the box downward, and it warns if growth would
+  overlap content below — it never silently clips leftover words. Font
+  matching and fallback disclosure are unchanged (bundled Amiri/Noto).
+
+Limits of this feature: reflow stays inside the original paragraph column.
+It does not continue on the next page or wrap around an image in the middle
+of a paragraph. Tables, irregular columns and text on a path may be
+detected as separate lines. Very loosely spaced (roughly double-spaced)
+lines may still be edited one line at a time. Justified spacing and original
+kerning may not be reproduced exactly. A two-line paragraph whose last line
+is almost as wide as the first may open as two lines.
+
 Still not in this release, and not claimed: **cryptographic digital
 signatures** (the visual image stamp and the empty signature field are
-placeholders only, not a legal signature), Word-like paragraph reflow, or
-turning OCR output into a reflowing editable article.
+placeholders only, not a legal signature), or turning OCR output into a
+reflowing editable article.
 
 ### Why the Arabic extraction is different
 
@@ -207,5 +236,5 @@ tests on `windows-latest` and uploads `WaraqPDF.exe` as an artifact.
 
 ### Status
 
-Version 0.5.0. See [MANUAL.md](MANUAL.md#limitations) for known
+Version 0.6.0. See [MANUAL.md](MANUAL.md#limitations) for known
 limitations. Licence: **MIT** (see [LICENSE](LICENSE)). Third-party licences: [LICENSE-NOTE.md](LICENSE-NOTE.md).

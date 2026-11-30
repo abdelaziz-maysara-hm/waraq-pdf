@@ -3,7 +3,7 @@
 Waraq PDF's own code is released under the **MIT License** (see [LICENSE](LICENSE)).
 
 The third-party components below keep their own licences.
-From 0.4.0 the official Windows build **bundles PyMuPDF** (AGPL-3.0) for in-place text removal, content-image edits, and (from 0.5.0) watermarks, headers/footers, links, form-field creation and bookmark editing. Waraq's own code remains MIT. Redistributing a modified binary that includes PyMuPDF is subject to AGPL-3.0 for that component; the corresponding source for this project is the public repository. **Ghostscript is still not used.**
+From 0.4.0 the official Windows build **bundles PyMuPDF** (AGPL-3.0) for in-place text removal, content-image edits, and (from 0.5.0) watermarks, headers/footers, links, form-field creation and bookmark editing, and (from 0.6.0) paragraph reflow. Waraq's own code remains MIT. Redistributing a modified binary that includes PyMuPDF is subject to AGPL-3.0 for that component; the corresponding source for this project is the public repository. **Ghostscript is still not used.**
 
 | component | licence | notes |
 |---|---|---|

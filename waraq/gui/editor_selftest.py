@@ -143,6 +143,25 @@ def run(argv=None) -> int:
     except Exception as exc:
         # Still run the rest of the drive if stamping fails; image checks will fail loudly.
         log(f"WARN could not stamp content image: {exc}")
+    try:
+        import pymupdf as fitz
+        from waraq.core.reflow import make_sample_pdf
+        para_pdf = out / "paragraphs_ar_en.pdf"
+        src_para = cwd / "tests" / "_fixtures" / "paragraphs_ar_en.pdf"
+        if src_para.is_file():
+            shutil.copy2(src_para, para_pdf)
+        else:
+            make_sample_pdf(para_pdf)
+        _pdoc = fitz.open(original)
+        _extra = fitz.open(para_pdf)
+        _pdoc.insert_pdf(_extra)
+        _extra.close()
+        tmp_pdf = out / "original-para.pdf"
+        _pdoc.save(tmp_pdf)
+        _pdoc.close()
+        shutil.move(tmp_pdf, original)
+    except Exception as exc:
+        log(f"WARN could not append paragraph fixture: {exc}")
     orig_hash = _sha256(original)
     (out / "original.sha256").write_text(orig_hash + "  original.pdf\n", encoding="ascii")
     image = out / "insert.png"
@@ -375,6 +394,75 @@ def run(argv=None) -> int:
         check("bookmark renamed", "التفاصيل المحدّثة" in titles and "التفاصيل" not in titles, str(titles))
         shot(app, out, "editor_ar_structure")
 
+        # ---- 0.6.0: paragraph reflow (AR + EN), overflow shrink, undo ----
+        PARA_EN_NEW = (
+            "The English sample paragraph was revised in version 0.6. "
+            "The whole paragraph should wrap again inside the original rectangle, "
+            "and the old unique token is no longer used."
+        )
+        PARA_AR_NEW = (
+            "هذه فقرة عربية عدلت في الإصدار 0.6 ويجب أن يعاد ترتيب كلماتها داخل "
+            "المستطيل الأصلي مع تشكيل صحيح. الكلمة الجديدة هي صندوق-الندى."
+        )
+        PARA_OV_NEW = (
+            "This overflow paragraph is deliberately longer than the original box "
+            "so the font should shrink to keep every word inside the rectangle. "
+            "A second sentence and a third one add enough length to need a smaller size. "
+            "Unique new token: shrink-marigold."
+        )
+        para_page = len(v.doc) - 1
+        check("paragraph fixture page added", para_page >= 2, str(len(v.doc)))
+        v.goto(para_page)
+        settle(app, v)
+        paras = v.doc.list_paragraphs(para_page)
+        en_p = next((p for p in paras if "lantern-oak" in p.text), None)
+        check("found English paragraph", en_p is not None and len(getattr(en_p, "line_rects", ())) >= 3,
+              (en_p.text[:80] if en_p else str(len(paras))))
+        if en_p:
+            if v.tool != "textedit":
+                v.set_tool("textedit")
+            app.test_answers.append({"text": PARA_EN_NEW, "size": en_p.size,
+                                     "family": en_p.family or "sans", "overflow": "auto"})
+            click(v, para_page, ((en_p.rect[0] + en_p.rect[2]) / 2, (en_p.rect[1] + en_p.rect[3]) / 2))
+            pump(app, 0.2)
+        check("english paragraph edit queued",
+              any(a.kind == "textedit" and "version 0.6" in a.text and getattr(a, "mode", "") == "paragraph"
+                  for a in v.doc.pages[para_page].annots))
+        v.undo()
+        pump(app, 0.15)
+        check("paragraph edit undone",
+              all(a.kind != "textedit" or "version 0.6" not in a.text for a in v.doc.pages[para_page].annots))
+        v.redo()
+        pump(app, 0.15)
+        check("paragraph edit redone",
+              any(a.kind == "textedit" and "version 0.6" in a.text for a in v.doc.pages[para_page].annots))
+        # Re-query paragraphs from the still-unedited source page.
+        paras = v.doc.list_paragraphs(para_page)
+        ar_p = next((p for p in paras if "مشكاة-الزيتون" in p.text), None)
+        check("found Arabic paragraph", ar_p is not None and len(getattr(ar_p, "line_rects", ())) >= 3,
+              (ar_p.text[:80] if ar_p else ""))
+        if ar_p:
+            if v.tool != "textedit":
+                v.set_tool("textedit")
+            app.test_answers.append({"text": PARA_AR_NEW, "size": ar_p.size,
+                                     "family": ar_p.family or "naskh", "overflow": "auto"})
+            click(v, para_page, ((ar_p.rect[0] + ar_p.rect[2]) / 2, (ar_p.rect[1] + ar_p.rect[3]) / 2))
+            pump(app, 0.2)
+        check("arabic paragraph edit queued",
+              any(a.kind == "textedit" and "صندوق-الندى" in a.text for a in v.doc.pages[para_page].annots))
+        ov_p = next((p for p in paras if "overflow-kestrel" in p.text), None)
+        check("found overflow paragraph", ov_p is not None, "")
+        if ov_p:
+            if v.tool != "textedit":
+                v.set_tool("textedit")
+            app.test_answers.append({"text": PARA_OV_NEW, "size": ov_p.size,
+                                     "family": ov_p.family or "sans", "overflow": "shrink"})
+            click(v, para_page, ((ov_p.rect[0] + ov_p.rect[2]) / 2, (ov_p.rect[1] + ov_p.rect[3]) / 2))
+            pump(app, 0.2)
+        check("overflow shrink edit queued",
+              any(a.kind == "textedit" and "shrink-marigold" in a.text for a in v.doc.pages[para_page].annots))
+        shot(app, out, "editor_ar_reflow")
+
         # ---- save: Ctrl+S / save() must not overwrite the original ----
         check("document is still the original path", Path(v.doc.path).resolve() == original.resolve())
         leftover = list(app.test_answers)
@@ -440,6 +528,20 @@ def run(argv=None) -> int:
         bm_titles = [title for _, title, _ in d2.outline()]
         check("saved Arabic bookmarks", set(bm_titles) >= {"مقدمة", "التفاصيل المحدّثة", "خاتمة"}, str(bm_titles))
         check("deleted bookmark absent", "مؤقت" not in bm_titles, str(bm_titles))
+        para_text = d2.page_text(len(d2) - 1) if len(d2) >= 3 else ""
+        check("paragraph page English reflow",
+              "revised in version 0.6" in para_text and "lantern-oak" not in para_text, para_text[:300])
+        check("paragraph page Arabic reflow",
+              "صندوق-الندى" in para_text and "مشكاة-الزيتون" not in para_text, para_text[:400])
+        check("paragraph page overflow shrink",
+              "shrink-marigold" in para_text and "overflow-kestrel" not in para_text, para_text[-400:])
+        check("overflow marker survived", "BELOW-OVERFLOW-MARKER" in para_text, para_text[-200:])
+        check("paragraph markers remain",
+              "BELOW-EN-MARKER" in para_text and "تحت-الفقرة-العربية" in para_text, para_text[:200])
+        li = getattr(v.doc, "last_inplace", None)
+        check("overflow shrink warning",
+              li is not None and "overflow_shrunk" in (getattr(li, "warnings", None) or []),
+              str(getattr(li, "warnings", None)))
         d2.close()
 
         pdf = pikepdf.open(edited)

@@ -57,6 +57,11 @@ class Annot:
     image: Optional[bytes] = field(default=None, repr=False, compare=False)
     rotation: int = 0          # display rotation when created; text/images stay upright
     align: str = "auto"
+    mode: str = "line"          # "line" | "paragraph" (textedit)
+    overflow: str = "auto"      # "auto" | "shrink" | "grow"
+    leading: float = 0.0
+    first_indent: float = 0.0
+    first_baseline: float = 0.0
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     created: str = field(default_factory=_now)
     author: str = ""

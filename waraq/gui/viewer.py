@@ -1219,11 +1219,16 @@ class DocView(ctk.CTkFrame):
         elif tl in FIELD_TOOLS:
             self._add_field_at(i, rect, tl.split("_", 1)[1])
 
-    def _text_dialog(self, text, size, family, box):
+    def _text_dialog(self, text, size, family, box, overflow="auto", show_overflow=False):
         if self.app.test_answers:
             ans = self.app.test_answers.pop(0)
-            return ans if isinstance(ans, dict) or ans is None else {"text": ans, "size": size, "family": family}
-        d = TextDialog(self.app, self.app, text=text, size=size, family=family, box=box)
+            if isinstance(ans, dict) or ans is None:
+                if isinstance(ans, dict) and "overflow" not in ans:
+                    ans = dict(ans, overflow=overflow)
+                return ans
+            return {"text": ans, "size": size, "family": family, "overflow": overflow}
+        d = TextDialog(self.app, self.app, text=text, size=size, family=family, box=box,
+                       overflow=overflow, show_overflow=show_overflow)
         self.app.wait_window(d)
         return d.result
 
@@ -1238,6 +1243,28 @@ class DocView(ctk.CTkFrame):
         self._add(i, A.make("note", rect=(px, py - 22, px + 22, py), text=res["text"], color=self.color["note"]))
 
     def _edit_text_at(self, i, px, py):
+        para = self.doc.paragraph_at(i, px, py)
+        rot = self.doc.page_box(i)[1]
+        if para is not None:
+            old = para.text
+            size = round(max(6.0, float(para.size) or 12.0), 1)
+            l, b, r_, tt = para.rect
+            rect = (l - 1.0, b - 1.0, r_ + 1.0, tt + 1.0)
+            dims = (rect[2] - rect[0], max(60.0, rect[3] - rect[1])) if rot % 180 == 0 else (rect[3] - rect[1], rect[2] - rect[0])
+            res = self._text_dialog(old, size, para.family or self.family, dims,
+                                    overflow="auto", show_overflow=True)
+            if not res or res["text"] == old:
+                return
+            self._add(i, A.make(
+                "textedit", rect=para.rect, text=res["text"], size=res["size"],
+                family=res["family"], color=para.color or (0, 0, 0), rotation=rot,
+                align=para.align, mode="paragraph", leading=para.leading,
+                overflow=res.get("overflow") or "auto",
+                first_baseline=para.first_baseline, first_indent=para.first_indent,
+            ))
+            self.status(t("edit_note"))
+            return
+        # Fallback: a single line when paragraph detection finds nothing.
         tp = self.doc.textpage(i)
         line = TS.line_at(tp, px, py) if tp is not None else None
         rects = TS.range_rects(tp, line[0], line[1]) if line else []
@@ -1251,14 +1278,13 @@ class DocView(ctk.CTkFrame):
         tt = max(r[3] for r in rects)
         old = TS.readable(tp.get_text_range(a, n)).strip()
         size = round(max(6.0, (tt - b) * 0.95), 1)
-        rot = self.doc.page_box(i)[1]
         rect = (l - 1.5, b - 1.5 - size * 0.15, r_ + 1.5, tt + 1.5)
         dims = (rect[2] - rect[0], rect[3] - rect[1]) if rot % 180 == 0 else (rect[3] - rect[1], rect[2] - rect[0])
         res = self._text_dialog(old, size, self.family, dims)
         if not res or res["text"] == old:
             return
         self._add(i, A.make("textedit", rect=rect, text=res["text"], size=res["size"], family=res["family"],
-                            color=(0, 0, 0), rotation=rot))
+                            color=(0, 0, 0), rotation=rot, mode="line"))
         self.status(t("edit_note"))
 
     def _double(self, e):
@@ -1766,6 +1792,14 @@ class DocView(ctk.CTkFrame):
         self.app.set_busy(False)
         self.app.last_output = str(out)
         self.app.last_error = None
+        inplace = getattr(self.doc, "last_inplace", None)
+        notes = []
+        if inplace is not None:
+            if inplace.font_fallback:
+                notes.append(t("font_fallback_note"))
+            for w in inplace.warnings or []:
+                if w in ("overflow_shrunk", "overflow_grown", "overflow_overlap", "overflow_forced"):
+                    notes.append(t(w))
         # reopen what was written so the view shows exactly the saved file
         try:
             new = Document(out, self.doc.password)
@@ -1776,6 +1810,8 @@ class DocView(ctk.CTkFrame):
         old.listeners.clear()
         self.doc = new
         new.listeners.append(self._doc_changed)
+        if inplace is not None:
+            new.last_inplace = inplace
         old.close()
         self.base_cache.clear()
         for i in list(self.thumb_items):
@@ -1787,7 +1823,10 @@ class DocView(ctk.CTkFrame):
             self._fill_fields()
         self.app.add_recent(str(out))
         self.app.doc_title_changed(self)
-        self.status(t("saved_ok", name=Path(out).name))
+        msg = t("saved_ok", name=Path(out).name)
+        if notes:
+            msg = msg + " — " + " ".join(notes)
+        self.status(msg)
         return True
 
     def view_state(self):
