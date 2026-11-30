@@ -132,7 +132,7 @@ def run(lang):
     # convert (key feature)
     cv = app.show("convert")
     cv.layout.set(list(cv.layout_opts)[1])
-    cv.extract(str(FIX / "arabic_writer.pdf")); app.wait_idle()
+    cv.extract(str(FIX / "arabic_reportlab.pdf")); app.wait_idle()
     for _ in range(80):
         if cv.pages:
             break
