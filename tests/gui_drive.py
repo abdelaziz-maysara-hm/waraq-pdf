@@ -133,14 +133,28 @@ def run(lang):
     cv = app.show("convert")
     cv.layout.set(list(cv.layout_opts)[1])
     cv.extract(str(FIX / "arabic_writer.pdf")); app.wait_idle()
+    for _ in range(80):
+        if cv.pages:
+            break
+        app.update(); time.sleep(0.1)
+    check(f"{lang} convert preview ready", bool(cv.pages), cv.status_var.get())
     shot(app, f"{sfx}_06_convert_preview")
     out = OUT / f"conv_{lang}.docx"
-    cv.save_docx(str(out)); app.wait_idle()
+    if cv.pages:
+        cv.save_docx(str(out)); app.wait_idle()
+        for _ in range(80):
+            if out.exists():
+                break
+            app.update(); time.sleep(0.1)
+    check(f"{lang} pdf->word file written", out.exists(), cv.status_var.get())
     from waraq.core.extract import docx_paragraph_texts
     src = [l for l in (ROOT / "tests/data/arabic_lines.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
-    got = [p for p in docx_paragraph_texts(out) if p.strip()]
-    check(f"{lang} pdf->word lines", sum(a == b for a, b in zip(src, got)) >= 12,
-          f"{sum(a == b for a, b in zip(src, got))}/{len(src)} exact")
+    if out.exists():
+        got = [p for p in docx_paragraph_texts(out) if p.strip()]
+        check(f"{lang} pdf->word lines", sum(a == b for a, b in zip(src, got)) >= 12,
+              f"{sum(a == b for a, b in zip(src, got))}/{len(src)} exact")
+    else:
+        check(f"{lang} pdf->word lines", False, "no docx written")
     cv.extract(str(FIX / "arabic_scanned.pdf")); app.wait_idle(60)
     shot(app, f"{sfx}_07_convert_scanned_ocr")
     ocr_available = False
