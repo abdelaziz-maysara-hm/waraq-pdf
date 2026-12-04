@@ -25,6 +25,17 @@ def work_area(win):
     return 0, 0, sw, sh
 
 
+def _decoration(win):
+    """Height of the window frame (title bar + borders) in pixels."""
+    try:
+        d = win.winfo_rooty() - win.winfo_y()
+        if win.winfo_ismapped() and 0 < d < 120:
+            return d + 8          # + bottom border
+    except Exception:
+        pass
+    return 40
+
+
 def _center(win, master):
     try:
         win.update_idletasks()
@@ -36,7 +47,10 @@ def _center(win, master):
         # keep the whole dialog (and its OK/Cancel row) on the screen
         ax0, ay0, ax1, ay1 = work_area(win)            # stay above the taskbar
         x = max(ax0, min(x, ax1 - ww))
-        y = max(ay0, min(y, ay1 - wh))
+        # geometry "+x+y" places the outer frame; the title bar and borders sit
+        # on top of the client height, so leave room for them as well
+        deco = _decoration(win)
+        y = max(ay0, min(y, ay1 - wh - deco))
         win.geometry(f"+{max(0, x)}+{max(0, y)}")
     except Exception:
         pass
@@ -190,7 +204,7 @@ class TextDialog(ctk.CTkToplevel):
                 self.tb.configure(height=max(120, min(need_px, cap_px)) / sc)
             self.update_idletasks()
             w = min(self.winfo_reqwidth(), int(sw * 0.9))
-            h = min(self.winfo_reqheight(), int(sh * 0.9))
+            h = min(self.winfo_reqheight(), int(sh * 0.9) - _decoration(self))
             rest = self.winfo_reqheight() - self.tb.winfo_reqheight()
             self.minsize(min(w, int(480 * sc)), min(h, rest + int(80 * sc)))
             self.geometry(f"{int(w / sc)}x{int(h / sc)}")
