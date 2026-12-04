@@ -2,7 +2,7 @@
 
 All notable changes to Waraq PDF. Dates are Africa/Cairo.
 
-## 0.7.0 — 2026-12-04
+## 0.7.0 — 2026-12-05
 
 ### Added
 - PDF → Word **Keep page layout** (new default in the GUI and `waraq todocx`):
@@ -19,7 +19,8 @@ All notable changes to Waraq PDF. Dates are Africa/Cairo.
 
 ### Fixed
 - Edit-text dialog: opens sized to the text, resizable, scrolls past half the
-  screen height, OK/Cancel always visible; it is kept on the screen.
+  screen height, OK/Cancel always visible; it is kept inside the Windows
+  work area (above the taskbar, title bar included) and refits once shown.
 - Word-exported Arabic PDFs (letters and spaces in two font subsets) no longer
   lose the spaces between words in the Word file.
 - LaTeX/Ghostscript PDFs no longer lose word spaces in the Word file.

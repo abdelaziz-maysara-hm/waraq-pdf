@@ -1,7 +1,7 @@
 # Waraq PDF — roadmap and handoff notes
 
 Written so another developer can pick the project up without other context.
-Last updated: 2026-12-04 (version 0.7.0).
+Last updated: 2026-12-05 (version 0.7.0).
 
 ## Where things stand
 
