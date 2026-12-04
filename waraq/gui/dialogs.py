@@ -12,6 +12,9 @@ def _center(win, master):
         win.update_idletasks()
         x = master.winfo_rootx() + (master.winfo_width() - win.winfo_width()) // 2
         y = master.winfo_rooty() + (master.winfo_height() - win.winfo_height()) // 3
+        # keep the whole dialog (and its OK/Cancel row) on the screen
+        x = min(x, win.winfo_screenwidth() - win.winfo_width())
+        y = min(y, win.winfo_screenheight() - win.winfo_height() - 40)   # room for the taskbar
         win.geometry(f"+{max(0, x)}+{max(0, y)}")
     except Exception:
         pass
@@ -36,34 +39,28 @@ class TextDialog(ctk.CTkToplevel):
         self._img = None
         rtl = i18n.is_rtl()
         side = "right" if rtl else "left"
-        self.tb = ctk.CTkTextbox(self, width=440, height=120, font=app.text_font, wrap="word")
-        self.tb.pack(padx=14, pady=(14, 6), fill="both", expand=True)
-        if text:
-            self.tb.insert("1.0", text)
-        try:
-            self.tb._textbox.tag_configure("rtl", justify="right")
-            if rtl:
-                self.tb._textbox.tag_add("rtl", "1.0", "end")
-        except Exception:
-            pass
-        row = ctk.CTkFrame(self, fg_color="transparent")
-        row.pack(fill="x", padx=14)
-        ctk.CTkLabel(row, text=t("font_size"), font=app.app_font).pack(side=side, padx=4)
-        self.size_menu = ctk.CTkOptionMenu(row, values=[str(s) for s in (8, 10, 12, 14, 16, 18, 20, 24, 28, 36, 48)],
-                                           width=70, command=lambda v: self._changed(), font=app.app_font)
-        self.size_menu.set(str(int(size)) if float(size).is_integer() else str(size))
-        self.size_menu.pack(side=side, padx=4)
-        ctk.CTkLabel(row, text=t("font_family"), font=app.app_font).pack(side=side, padx=4)
-        self.fam_opts = {t("font_naskh"): "naskh", t("font_sans"): "sans"}
-        self.fam_menu = ctk.CTkOptionMenu(row, values=list(self.fam_opts), width=140,
-                                          command=lambda v: self._changed(), font=app.app_font)
-        self.fam_menu.set([k for k, v in self.fam_opts.items() if v == family][0])
-        self.fam_menu.pack(side=side, padx=4)
+        # Packing order matters: Tk shrinks the widgets packed *last* when the
+        # window is too small, so the OK/Cancel row and the options are packed
+        # first at the bottom and the text box last.  The buttons therefore stay
+        # visible at any window size; the text box gets the remaining space and
+        # scrolls.
+        btns = ctk.CTkFrame(self, fg_color="transparent")
+        btns.pack(side="bottom", fill="x", padx=14, pady=(6, 14))
+        far = "left" if rtl else "right"
+        self.ok_btn = ctk.CTkButton(btns, text=t("ok"), width=100, command=self._ok, font=app.app_font)
+        self.ok_btn.pack(side=far, padx=4)
+        self.cancel_btn = ctk.CTkButton(btns, text=t("cancel"), width=100, fg_color="gray40",
+                                        command=self.destroy, font=app.app_font)
+        self.cancel_btn.pack(side=far, padx=4)
+        self.prev = ctk.CTkLabel(self, text="", fg_color="white", corner_radius=4, width=440, height=90)
+        self.prev.pack(side="bottom", padx=14, pady=4)
+        ctk.CTkLabel(self, text=t("text_preview"), font=app.app_font, text_color="gray55").pack(
+            side="bottom", anchor="e" if rtl else "w", padx=14, pady=(8, 0))
         self.overflow = overflow if overflow in ("auto", "shrink", "grow") else "auto"
         self.ov_menu = None
         if show_overflow:
             ov_row = ctk.CTkFrame(self, fg_color="transparent")
-            ov_row.pack(fill="x", padx=14, pady=(6, 0))
+            ov_row.pack(side="bottom", fill="x", padx=14, pady=(6, 0))
             ctk.CTkLabel(ov_row, text=t("overflow_label"), font=app.app_font).pack(side=side, padx=4)
             self.ov_opts = {
                 t("overflow_auto"): "auto",
@@ -75,22 +72,105 @@ class TextDialog(ctk.CTkToplevel):
             inv = {v: k for k, v in self.ov_opts.items()}
             self.ov_menu.set(inv.get(self.overflow, t("overflow_auto")))
             self.ov_menu.pack(side=side, padx=4)
-        ctk.CTkLabel(self, text=t("text_preview"), font=app.app_font, text_color="gray55").pack(
-            anchor="e" if rtl else "w", padx=14, pady=(8, 0))
-        self.prev = ctk.CTkLabel(self, text="", fg_color="white", corner_radius=4, width=440, height=90)
-        self.prev.pack(padx=14, pady=4)
-        btns = ctk.CTkFrame(self, fg_color="transparent")
-        btns.pack(fill="x", padx=14, pady=(6, 14))
-        far = "left" if rtl else "right"
-        ctk.CTkButton(btns, text=t("ok"), width=100, command=self._ok, font=app.app_font).pack(side=far, padx=4)
-        ctk.CTkButton(btns, text=t("cancel"), width=100, fg_color="gray40", command=self.destroy,
-                      font=app.app_font).pack(side=far, padx=4)
+        row = ctk.CTkFrame(self, fg_color="transparent")
+        row.pack(side="bottom", fill="x", padx=14)
+        ctk.CTkLabel(row, text=t("font_size"), font=app.app_font).pack(side=side, padx=4)
+        self.size_menu = ctk.CTkOptionMenu(row, values=[str(s) for s in (8, 10, 12, 14, 16, 18, 20, 24, 28, 36, 48)],
+                                           width=70, command=lambda v: self._changed(), font=app.app_font)
+        self.size_menu.set(str(int(size)) if float(size).is_integer() else str(size))
+        self.size_menu.pack(side=side, padx=4)
+        ctk.CTkLabel(row, text=t("font_family"), font=app.app_font).pack(side=side, padx=4)
+        self.fam_opts = {t("font_naskh"): "naskh", t("font_sans"): "sans"}
+        self.fam_menu = ctk.CTkOptionMenu(row, values=list(self.fam_opts), width=140,
+                                          command=lambda v: self._changed(), font=app.app_font)
+        self.fam_menu.set([k for k, v in self.fam_opts.items() if v == family][0])
+        self.fam_menu.pack(side=side, padx=4)
+        tw, th = self._fit_text_box(text)
+        self.tb = ctk.CTkTextbox(self, width=tw, height=th, font=app.text_font, wrap="word")
+        self.tb.pack(side="top", padx=14, pady=(14, 6), fill="both", expand=True)
+        if text:
+            self.tb.insert("1.0", text)
+        try:
+            self.tb._textbox.tag_configure("rtl", justify="right")
+            if rtl:
+                self.tb._textbox.tag_add("rtl", "1.0", "end")
+        except Exception:
+            pass
         self.tb.bind("<KeyRelease>", lambda e: self._changed())
         self.bind("<Control-Return>", lambda e: self._ok())
         self.bind("<Escape>", lambda e: self.destroy())
         self._changed()
+        self.resizable(True, True)
+        self._fit_window()
         _center(self, master)
         self.after(60, self._focus)
+
+    # sizing ---------------------------------------------------------------
+    def _scaling(self):
+        try:
+            from customtkinter import ScalingTracker
+            return ScalingTracker.get_widget_scaling(self) or 1.0
+        except Exception:
+            return 1.0
+
+    def _fit_text_box(self, text):
+        """Text box size (CTk units) that shows the whole text when the screen allows.
+
+        Width grows with the longest line up to 70 % of the screen; height
+        follows the wrapped line count up to about half the screen (the rest
+        scrolls).  Never smaller than the old 440 x 120 box.
+        """
+        import math
+        import tkinter.font as tkfont
+
+        sc = self._scaling()
+        sw = self.winfo_screenwidth() / sc
+        sh = self.winfo_screenheight() / sc
+        try:
+            f = self.app.text_font
+            fnt = tkfont.Font(family=f.cget("family"), size=f.cget("size"))
+            # CTkFont sizes are unscaled; measure() returns pixels at scale 1 for them
+            line_h = fnt.metrics("linespace") * 1.25
+            measure = fnt.measure
+        except Exception:
+            line_h, measure = 24.0, (lambda s: 9 * len(s))
+        paras = (text or "").split("\n") or [""]
+        longest = max((measure(p) for p in paras), default=0)
+        width = int(min(max(440, longest / 2.5 + 40, 640 if len(text or "") > 120 else 440), sw * 0.65))
+        avail = max(width - 30, 100)
+        lines = sum(max(1, math.ceil(measure(p) / avail)) for p in paras) + 1
+        height = int(min(max(120, lines * line_h + 16), sh * 0.5))
+        return width, height
+
+    def _fit_window(self):
+        """Grow the text box to the real wrapped line count, then fit the window.
+
+        Tk itself counts the display lines (``count -displaylines``), so the
+        estimate in ``_fit_text_box`` only has to get the width right.  The
+        window never exceeds the screen and the buttons always stay inside it.
+        """
+        try:
+            sc = self._scaling()
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            tk_text = self.tb._textbox
+            import tkinter.font as tkfont
+            fnt = tkfont.Font(font=tk_text.cget("font"))
+            line_px = fnt.metrics("linespace") + int(tk_text.cget("spacing1") or 0) + int(tk_text.cget("spacing3") or 0)
+            for _ in range(2):
+                self.update_idletasks()
+                n = tk_text.count("1.0", "end", "displaylines")
+                n = (n[0] if isinstance(n, tuple) else n) or 1
+                need_px = (n + 2) * line_px + 24
+                cap_px = int(sh * 0.5)
+                self.tb.configure(height=max(120, min(need_px, cap_px)) / sc)
+            self.update_idletasks()
+            w = min(self.winfo_reqwidth(), int(sw * 0.9))
+            h = min(self.winfo_reqheight(), int(sh * 0.85))
+            rest = self.winfo_reqheight() - self.tb.winfo_reqheight()
+            self.minsize(min(w, int(480 * sc)), min(h, rest + int(80 * sc)))
+            self.geometry(f"{int(w / sc)}x{int(h / sc)}")
+        except Exception:
+            pass
 
     def _focus(self):
         try:

@@ -3,7 +3,7 @@
 Waraq PDF's own code is released under the **MIT License** (see [LICENSE](LICENSE)).
 
 The third-party components below keep their own licences.
-From 0.4.0 the official Windows build **bundles PyMuPDF** (AGPL-3.0) for in-place text removal, content-image edits, and (from 0.5.0) watermarks, headers/footers, links, form-field creation and bookmark editing, and (from 0.6.0) paragraph reflow. Waraq's own code remains MIT. Redistributing a modified binary that includes PyMuPDF is subject to AGPL-3.0 for that component; the corresponding source for this project is the public repository. **Ghostscript is still not used.**
+From 0.4.0 the official Windows build **bundles PyMuPDF** (AGPL-3.0) for in-place text removal, content-image edits, and (from 0.5.0) watermarks, headers/footers, links, form-field creation and bookmark editing, and (from 0.6.0) paragraph reflow. From 0.7.0 PyMuPDF is also the PDF reader under pdf2docx for PDF → Word with the layout kept. Waraq's own code remains MIT. Redistributing a modified binary that includes PyMuPDF is subject to AGPL-3.0 for that component; the corresponding source for this project is the public repository. **Ghostscript is still not used.**
 
 | component | licence | notes |
 |---|---|---|
@@ -13,6 +13,10 @@ From 0.4.0 the official Windows build **bundles PyMuPDF** (AGPL-3.0) for in-plac
 | pypdfium2 (+ PDFium) | Apache-2.0 / BSD-3-Clause | rendering, thumbnails |
 | pdfminer.six | MIT | glyph positions |
 | python-docx | MIT | |
+| pdf2docx | MIT | from 0.7.0, PDF → Word that keeps the layout (bundled). Waraq patches some functions at run time, the package itself is unmodified. Source: https://github.com/ArtifexSoftware/pdf2docx |
+| OpenCV (opencv-python-headless) | Apache-2.0 | from 0.7.0, imported by pdf2docx (bundled) |
+| numpy | BSD-3-Clause | from 0.7.0, imported by pdf2docx (bundled) |
+| fontTools | MIT | from 0.7.0, a pdf2docx dependency (bundled) |
 | Pillow | MIT-CMU (HPND) | |
 | reportlab | BSD-3-Clause | |
 | customtkinter | MIT | |

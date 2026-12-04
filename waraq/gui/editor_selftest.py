@@ -558,6 +558,8 @@ def run(argv=None) -> int:
         check("pikepdf has English box text", any(EN_TEXT in c for c in contents), str(contents)[:200])
         pdf.close()
 
+        _text_dialog_checks(app, out, check, log)
+
         # English UI screenshot of the saved file
         v.show_tab("tab_edit")
         settle(app, v)
@@ -586,6 +588,58 @@ def run(argv=None) -> int:
     log(f"{len(results) - failed}/{len(results)} checks passed")
     (out / "gui_drive.txt").write_text("\n".join(log_lines) + "\n", encoding="utf-8")
     return 0 if failed == 0 and results else 1
+
+
+LONG_AR = ("يهدف برنامج ورق إلى حل هذه المشكلة بطريقة بسيطة: يقرأ البرنامج كل حرف مع موضعه في الصفحة، "
+           "ثم يعيد ترتيب السطر من اليمين إلى اليسار، ويحافظ على الأرقام مثل 2026 و 15.5 والكلمات "
+           "الإنجليزية مثل Microsoft Office في مكانها الصحيح. ولا يحتاج البرنامج إلى اتصال بالإنترنت، "
+           "فكل العمليات تتم على جهازك، ولا يتم رفع أي ملف إلى أي خادم خارجي.")
+
+
+def _text_dialog_checks(app, out: Path, check, log):
+    """The real edit-text dialog (not the scripted answers): size, buttons, OK/Cancel."""
+    from waraq.gui.dialogs import TextDialog
+
+    for name, text in (("para", LONG_AR), ("long", "\n".join([LONG_AR] * 12))):
+        d = TextDialog(app, app, text=text, size=12, family="naskh", box=(470, 120), show_overflow=True)
+        pump(app, 0.8)
+        d.update_idletasks()
+        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        wx, wy, ww, wh = d.winfo_rootx(), d.winfo_rooty(), d.winfo_width(), d.winfo_height()
+        detail = f"win={ww}x{wh}+{wx}+{wy} screen={sw}x{sh}"
+        check(f"text dialog {name}: fits the screen", ww <= sw and wh <= sh and wy >= 0, detail)
+        for b, label in ((d.ok_btn, "OK"), (d.cancel_btn, "Cancel")):
+            by, bh = b.winfo_rooty(), b.winfo_height()
+            check(f"text dialog {name}: {label} visible without resizing",
+                  b.winfo_ismapped() and wy <= by and by + bh <= wy + wh, f"{label} y={by}+{bh} {detail}")
+        yv = d.tb._textbox.yview()
+        if name == "para":
+            check("text dialog para: whole paragraph visible (no scrolling needed)",
+                  yv[0] == 0.0 and yv[1] >= 0.999, f"yview={yv} box={d.tb.winfo_width()}x{d.tb.winfo_height()}")
+        else:
+            check("text dialog long: text box scrolls instead of pushing the buttons out",
+                  yv[1] < 1.0, f"yview={yv}")
+        try:
+            from PIL import ImageGrab
+            ImageGrab.grab(bbox=(wx, wy, wx + ww, wy + wh)).save(out / f"text_dialog_{name}.png")
+        except Exception as e:  # noqa: BLE001
+            log(f"dialog shot failed: {e}")
+        # make the window smaller than its content: buttons must stay inside
+        if name == "para":
+            d.geometry("420x260")
+            pump(app, 0.5)
+            wy, wh = d.winfo_rooty(), d.winfo_height()
+            by, bh = d.ok_btn.winfo_rooty(), d.ok_btn.winfo_height()
+            check("text dialog shrunk: OK still visible", wy <= by and by + bh <= wy + wh + 1,
+                  f"win h={wh} ok y={by - wy}+{bh}")
+            d.ok_btn.invoke()
+            pump(app, 0.3)
+            check("text dialog OK returns the text", d.result and d.result["text"] == text,
+                  str(d.result)[:80] if d.result else "None")
+        else:
+            d.cancel_btn.invoke()
+            pump(app, 0.3)
+            check("text dialog Cancel returns nothing", d.result is None)
 
 
 def _write_report(out: Path, results, log_lines, errors):

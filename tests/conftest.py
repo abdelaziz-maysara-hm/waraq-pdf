@@ -13,7 +13,8 @@ DATA = ROOT / "tests" / "data"
 
 @pytest.fixture(scope="session")
 def fx():
-    if not (FIX / "photos_large.pdf").exists() or not (FIX / "arabic_book_240p.pdf").exists():
+    if not (FIX / "photos_large.pdf").exists() or not (FIX / "arabic_book_240p.pdf").exists() \
+            or not (FIX / "convert_ar_columns_ragged.pdf").exists():
         subprocess.check_call([sys.executable, str(ROOT / "tests" / "make_fixtures.py")])
     return FIX
 
