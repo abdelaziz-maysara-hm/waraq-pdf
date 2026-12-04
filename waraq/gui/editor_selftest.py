@@ -607,11 +607,13 @@ def _text_dialog_checks(app, out: Path, check, log):
         sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
         wx, wy, ww, wh = d.winfo_rootx(), d.winfo_rooty(), d.winfo_width(), d.winfo_height()
         detail = f"win={ww}x{wh}+{wx}+{wy} screen={sw}x{sh}"
-        check(f"text dialog {name}: fits the screen", ww <= sw and wh <= sh and wy >= 0, detail)
+        check(f"text dialog {name}: fits the screen",
+              ww <= sw and wy >= 0 and wy + wh <= sh and wx >= 0 and wx + ww <= sw, detail)
         for b, label in ((d.ok_btn, "OK"), (d.cancel_btn, "Cancel")):
             by, bh = b.winfo_rooty(), b.winfo_height()
             check(f"text dialog {name}: {label} visible without resizing",
-                  b.winfo_ismapped() and wy <= by and by + bh <= wy + wh, f"{label} y={by}+{bh} {detail}")
+                  b.winfo_ismapped() and wy <= by and by + bh <= wy + wh and by + bh <= sh,
+                  f"{label} y={by}+{bh} {detail}")
         yv = d.tb._textbox.yview()
         if name == "para":
             check("text dialog para: whole paragraph visible (no scrolling needed)",

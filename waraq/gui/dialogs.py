@@ -10,11 +10,14 @@ from .i18n import t
 def _center(win, master):
     try:
         win.update_idletasks()
-        x = master.winfo_rootx() + (master.winfo_width() - win.winfo_width()) // 2
-        y = master.winfo_rooty() + (master.winfo_height() - win.winfo_height()) // 3
+        # an unmapped window reports 1x1; use the size we asked for
+        ww, wh = getattr(win, "_waraq_px", None) or (max(win.winfo_width(), win.winfo_reqwidth()),
+                                                      max(win.winfo_height(), win.winfo_reqheight()))
+        x = master.winfo_rootx() + (master.winfo_width() - ww) // 2
+        y = master.winfo_rooty() + (master.winfo_height() - wh) // 3
         # keep the whole dialog (and its OK/Cancel row) on the screen
-        x = min(x, win.winfo_screenwidth() - win.winfo_width())
-        y = min(y, win.winfo_screenheight() - win.winfo_height() - 40)   # room for the taskbar
+        x = min(x, win.winfo_screenwidth() - ww)
+        y = min(y, win.winfo_screenheight() - wh - 48)   # room for the taskbar
         win.geometry(f"+{max(0, x)}+{max(0, y)}")
     except Exception:
         pass
@@ -165,10 +168,11 @@ class TextDialog(ctk.CTkToplevel):
                 self.tb.configure(height=max(120, min(need_px, cap_px)) / sc)
             self.update_idletasks()
             w = min(self.winfo_reqwidth(), int(sw * 0.9))
-            h = min(self.winfo_reqheight(), int(sh * 0.85))
+            h = min(self.winfo_reqheight(), int(sh * 0.85), sh - 60)
             rest = self.winfo_reqheight() - self.tb.winfo_reqheight()
             self.minsize(min(w, int(480 * sc)), min(h, rest + int(80 * sc)))
             self.geometry(f"{int(w / sc)}x{int(h / sc)}")
+            self._waraq_px = (w, h)
         except Exception:
             pass
 
