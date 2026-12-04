@@ -2,6 +2,14 @@
 
 All notable changes to Waraq PDF. Dates are Africa/Cairo.
 
+## 0.7.1 — 2026-12-05
+
+### Fixed
+- PDF → Word / Text page: the *Layout* picker added in 0.7.0 shared a row with
+  *Extract and preview*, so on Windows the button text was cut off ("ract and
+  previ"). Layout now has its own row. The toolbox GUI drive fails when a
+  button's text is wider than the button.
+
 ## 0.7.0 — 2026-12-05
 
 ### Added
