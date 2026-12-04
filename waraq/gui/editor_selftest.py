@@ -604,9 +604,10 @@ def _text_dialog_checks(app, out: Path, check, log):
         d = TextDialog(app, app, text=text, size=12, family="naskh", box=(470, 120), show_overflow=True)
         pump(app, 0.8)
         d.update_idletasks()
-        sw, sh = d.winfo_screenwidth(), d.winfo_screenheight()
+        from waraq.gui.dialogs import work_area
+        ax0, ay0, sw, sh = work_area(d)          # sw/sh: right/bottom of the area above the taskbar
         wx, wy, ww, wh = d.winfo_rootx(), d.winfo_rooty(), d.winfo_width(), d.winfo_height()
-        detail = f"win={ww}x{wh}+{wx}+{wy} screen={sw}x{sh}"
+        detail = f"win={ww}x{wh}+{wx}+{wy} work area to {sw}x{sh}"
         check(f"text dialog {name}: fits the screen",
               ww <= sw and wy >= 0 and wy + wh <= sh and wx >= 0 and wx + ww <= sw, detail)
         for b, label in ((d.ok_btn, "OK"), (d.cancel_btn, "Cancel")):

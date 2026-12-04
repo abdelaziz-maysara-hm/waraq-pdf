@@ -7,6 +7,24 @@ from . import i18n
 from .i18n import t
 
 
+def work_area(win):
+    """(x0, y0, x1, y1) of the screen area not covered by the taskbar."""
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    import sys
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            r = wintypes.RECT()
+            if ctypes.windll.user32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0):   # SPI_GETWORKAREA
+                if r.right > r.left and r.bottom > r.top:
+                    return r.left, r.top, r.right, r.bottom
+        except Exception:
+            pass
+    return 0, 0, sw, sh
+
+
 def _center(win, master):
     try:
         win.update_idletasks()
@@ -16,8 +34,9 @@ def _center(win, master):
         x = master.winfo_rootx() + (master.winfo_width() - ww) // 2
         y = master.winfo_rooty() + (master.winfo_height() - wh) // 3
         # keep the whole dialog (and its OK/Cancel row) on the screen
-        x = min(x, win.winfo_screenwidth() - ww)
-        y = min(y, win.winfo_screenheight() - wh - 48)   # room for the taskbar
+        ax0, ay0, ax1, ay1 = work_area(win)            # stay above the taskbar
+        x = max(ax0, min(x, ax1 - ww))
+        y = max(ay0, min(y, ay1 - wh))
         win.geometry(f"+{max(0, x)}+{max(0, y)}")
     except Exception:
         pass
@@ -107,6 +126,8 @@ class TextDialog(ctk.CTkToplevel):
         self._fit_window()
         _center(self, master)
         self.after(60, self._focus)
+        # once the window is on screen Tk knows the real wrap width: fit again
+        self.after(150, lambda: (self._fit_window(), _center(self, master)))
 
     # sizing ---------------------------------------------------------------
     def _scaling(self):
@@ -154,7 +175,8 @@ class TextDialog(ctk.CTkToplevel):
         """
         try:
             sc = self._scaling()
-            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            ax0, ay0, ax1, ay1 = work_area(self)
+            sw, sh = ax1 - ax0, ay1 - ay0
             tk_text = self.tb._textbox
             import tkinter.font as tkfont
             fnt = tkfont.Font(font=tk_text.cget("font"))
@@ -168,7 +190,7 @@ class TextDialog(ctk.CTkToplevel):
                 self.tb.configure(height=max(120, min(need_px, cap_px)) / sc)
             self.update_idletasks()
             w = min(self.winfo_reqwidth(), int(sw * 0.9))
-            h = min(self.winfo_reqheight(), int(sh * 0.85), sh - 60)
+            h = min(self.winfo_reqheight(), int(sh * 0.9))
             rest = self.winfo_reqheight() - self.tb.winfo_reqheight()
             self.minsize(min(w, int(480 * sc)), min(h, rest + int(80 * sc)))
             self.geometry(f"{int(w / sc)}x{int(h / sc)}")
