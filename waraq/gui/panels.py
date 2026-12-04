@@ -594,6 +594,7 @@ class ConvertPanel(Panel):
         self.ocr_opts = {t("ocr_auto"): "auto", t("ocr_no"): "no", t("ocr_force"): "force"}
         self.ocr = ctk.CTkOptionMenu(r, values=list(self.ocr_opts), font=self.font, width=180)
         self.ocr.pack(side=side(), padx=4)
+        r = self.row()            # own row: the Extract button must not be clipped
         self.label(r, "layout")
         self.layout_opts = {t("layout_keep"): "keep", t("layout_par"): "paragraphs", t("layout_lines"): "lines"}
         self.layout = ctk.CTkOptionMenu(r, values=list(self.layout_opts), font=self.font, width=280)
