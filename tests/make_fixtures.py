@@ -234,6 +234,8 @@ def main():
     (OUT / "not_a_pdf.pdf").write_bytes(b"hello, I am not a PDF")
     import make_viewer_fixtures
     make_viewer_fixtures.main()
+    import make_convert_fixtures
+    make_convert_fixtures.main(OUT)
     print("chrome:", ok_c, "writer:", ok_w)
     for p in sorted(OUT.rglob("*")):
         if p.is_file():

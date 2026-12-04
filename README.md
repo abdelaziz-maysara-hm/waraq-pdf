@@ -72,6 +72,15 @@
 
 ما يزال غير موجود ولا يُدَّعى في هذا الإصدار: **توقيع رقمي تشفيري** (ختم الصورة البصري وحقل التوقيع الفارغ فقط، وليسا توقيعًا قانونيًا)، وتحويل ناتج OCR إلى مقال يعاد تدفقه كمستند كامل.
 
+## الجديد في 0.7.0
+
+- **PDF إلى Word مطابق للصفحة (الوضع الافتراضي الجديد):** ملف Word فيه الجداول كجداول Word حقيقية، والصور في أماكنها، والأعمدة كأعمدة، مع الخطوط والأحجام والألوان والعريض والمائل. يعتمد على مكتبة pdf2docx المجانية (MIT)، وأضاف ورق فوقها إصلاحات للعربية: النص يُعاد بناؤه بالترتيب المنطقي الصحيح (الأرقام مثل 2026 و١٢٠٠ لا تنقلب، والكلمات الإنجليزية داخل السطر العربي في مكانها)، والفقرات العربية من اليمين لليسار، والمسافات البادئة والمحاذاة تُقاس من الحافة اليمنى، والعمود الأيمن يُقرأ أولًا في الصفحات العربية ذات العمودين.
+- إصلاحات وُجدت بالاختبار على ملفات حقيقية: الكلمات العربية في ملفات Word المصدّرة إلى PDF لم تعد تلتصق ببعضها، والكلمات الإنجليزية في ملفات LaTeX لم تعد تلتصق، والصفحة ذات العمودين لا تنكسر إلى جدول عند سطر قصير، وختم arXiv الجانبي لا يكسر العمود الأول، والنص المكتوب بالعرض في الهامش لا يدخل حرفًا حرفًا في أسطر «PDF إلى نص».
+- خيارا «نص فقط: فقرات» و«نص فقط: حفظ الأسطر» موجودان كما كانا، وهما المناسبان للصفحات الممسوحة ضوئيًا (مع OCR). في الوضع المطابق تبقى الصفحة الممسوحة صورة، ويقول لك البرنامج ذلك.
+- **مربع تعديل النص:** يفتح بحجم يعرض النص كله (حتى نصف ارتفاع الشاشة، ثم يظهر شريط تمرير)، ويمكن تكبيره وتصغيره، وزرّا «موافق» و«إلغاء» ظاهران دائمًا حتى لو صغّرت النافذة. Ctrl+Enter = موافق، وEsc = إلغاء.
+
+حدود التحويل المطابق: الرسوم البيانية المرسومة بخطوط (وليست صورًا) قد تتحول إلى جداول؛ والنص المكتوب بالعرض في هامش الصفحة (مثل ختم arXiv) يُحذف من ملف Word؛ والملفات التي خطوطها بلا ترميز Unicode سليم تعطي نصًا خاطئًا في كل البرامج، وحلها OCR مع «نص فقط». التفاصيل في [docs/conversion.md](docs/conversion.md).
+
 ## التشغيل
 
 - حمّل `WaraqPDF.exe` وشغّله. لا يحتاج إلى تثبيت.
@@ -201,6 +210,33 @@ lines may still be edited one line at a time. Justified spacing and original
 kerning may not be reproduced exactly. A two-line paragraph whose last line
 is almost as wide as the first may open as two lines.
 
+### New in 0.7.0
+
+- **PDF → Word that keeps the page layout (new default):** real Word tables,
+  pictures in place, columns as Word columns, fonts, sizes, colours,
+  bold/italic. The engine is the free pdf2docx library (MIT). Waraq adds
+  Arabic fixes on top: text rebuilt in logical order (numbers such as 2026 or
+  ١٢٠٠ are not reversed, Latin words inside Arabic lines stay in place),
+  right-to-left paragraphs whose indents and alignment are measured from the
+  right edge, and two-column Arabic pages that read the right column first.
+- Fixes found by testing real files: Arabic words in Word-exported PDFs no
+  longer run together; English words in LaTeX PDFs no longer run together;
+  a two-column page no longer breaks into a borderless table at a short line;
+  an arXiv side stamp no longer squeezes the first column; sideways margin
+  text no longer puts one stray letter on each line of *PDF → text*.
+- *Text only: paragraphs* and *Text only: keep lines* are unchanged and are
+  the choice for scanned pages (with OCR). In the layout mode a scanned page
+  stays a picture, and Waraq says so.
+- **Edit-text box:** opens sized to show the whole text (up to half the
+  screen height, then it scrolls), can be resized, and OK/Cancel stay visible
+  at any window size. Ctrl+Enter = OK, Esc = Cancel.
+
+Limits of the layout mode: charts drawn with vector lines (not pictures) may
+come out as tables; sideways text in the page margin (an arXiv stamp) is left
+out of the Word file; PDFs whose fonts have no valid Unicode mapping give wrong
+text in every tool, so use OCR with a *Text only* layout. Details and measured
+results: [docs/conversion.md](docs/conversion.md).
+
 Still not in this release, and not claimed: **cryptographic digital
 signatures** (the visual image stamp and the empty signature field are
 placeholders only, not a legal signature), or turning OCR output into a
@@ -228,7 +264,9 @@ python -m waraq                 # GUI
 python -m waraq --help          # CLI
 python tests/make_fixtures.py && python -m pytest -q tests
 pyinstaller --onefile --windowed --name WaraqPDF --collect-all customtkinter ^
-  --collect-all pypdfium2 --collect-all tkinterdnd2 --collect-all pymupdf --collect-submodules winrt --add-data "waraq/assets;waraq/assets" waraq_app.py
+  --collect-all pypdfium2 --collect-all tkinterdnd2 --collect-all pymupdf --collect-submodules winrt ^
+  --collect-submodules pdf2docx --collect-submodules fitz --exclude-module fire ^
+  --add-data "waraq/assets;waraq/assets" waraq_app.py
 ```
 
 The GitHub Actions workflow `.github/workflows/build-windows.yml` runs the
@@ -236,5 +274,7 @@ tests on `windows-latest` and uploads `WaraqPDF.exe` as an artifact.
 
 ### Status
 
-Version 0.6.0. See [MANUAL.md](MANUAL.md#limitations) for known
-limitations. Licence: **MIT** (see [LICENSE](LICENSE)). Third-party licences: [LICENSE-NOTE.md](LICENSE-NOTE.md).
+Version 0.7.0. See [MANUAL.md](MANUAL.md#limitations) for known
+limitations. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
+Handoff notes for the next developer (architecture, how to test and release,
+open issues, next steps): [docs/ROADMAP.md](docs/ROADMAP.md). Licence: **MIT** (see [LICENSE](LICENSE)). Third-party licences: [LICENSE-NOTE.md](LICENSE-NOTE.md).

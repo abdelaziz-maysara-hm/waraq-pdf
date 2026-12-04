@@ -61,7 +61,9 @@ def main(argv=None) -> int:
     sp = add("totext", "PDF to text (Arabic-safe)"); sp.add_argument("pdf"); sp.add_argument("-o")
     sp.add_argument("--ocr", choices=["no", "auto", "force"], default="auto")
     sp = add("todocx", "PDF to Word (Arabic-safe)"); sp.add_argument("pdf"); sp.add_argument("-o", required=True)
-    sp.add_argument("--layout", choices=["paragraphs", "lines"], default="paragraphs")
+    sp.add_argument("--layout", choices=["keep", "paragraphs", "lines"], default="keep",
+                    help="keep = page layout with tables, images and columns (default); "
+                         "paragraphs/lines = text only (uses OCR for scanned pages)")
     sp.add_argument("--ocr", choices=["no", "auto", "force"], default="auto")
     sp = add("ocr", "OCR a scanned PDF to text"); sp.add_argument("pdf"); sp.add_argument("-o")
     sp.add_argument("--engine", default="auto", choices=["auto", "windows", "tesseract"])
@@ -137,6 +139,15 @@ def _run(a) -> int:
             extract.save_txt(pgs, a.o)
         else:
             sys.stdout.write(extract.pages_to_text(pgs))
+    elif a.cmd == "todocx" and a.layout == "keep" and a.ocr != "force":
+        from .core.layout_docx import pdf_to_docx_layout
+
+        rep = pdf_to_docx_layout(a.pdf, a.o, password=pw)
+        if rep["scanned_pages"]:
+            print(f"note: scanned pages kept as pictures: {rep['scanned_pages']}; "
+                  "use --layout paragraphs for OCR text", file=sys.stderr)
+        _p(json.dumps(rep))
+        _p(a.o)
     elif a.cmd == "todocx":
         pgs = _pages_with_ocr(a.pdf, pw, a.ocr)
         extract.save_docx(pgs, a.o, layout=a.layout)

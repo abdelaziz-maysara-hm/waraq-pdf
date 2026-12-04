@@ -131,7 +131,35 @@ def run(lang):
 
     # convert (key feature)
     cv = app.show("convert")
-    cv.layout.set(list(cv.layout_opts)[1])
+    lines_label = [k for k, v in cv.layout_opts.items() if v == "lines"][0]
+    keep_label = [k for k, v in cv.layout_opts.items() if v == "keep"][0]
+    check(f"{lang} convert: keep-layout is the default", cv.layout_opts.get(cv.layout.get()) == "keep",
+          cv.layout.get())
+    # keep layout: Arabic table + picture into a real Word table
+    cv.layout.set(keep_label)
+    cv.extract(str(FIX / "convert_ar_report.pdf")); app.wait_idle()
+    for _ in range(80):
+        if cv.pages:
+            break
+        app.update(); time.sleep(0.1)
+    kout = OUT / f"conv_keep_{lang}.docx"
+    cv.save_docx(str(kout)); app.wait_idle(120)
+    for _ in range(200):
+        if kout.exists() and not app.busy:
+            break
+        app.update(); time.sleep(0.1)
+    ok_keep = False
+    detail = cv.status_var.get()
+    if kout.exists():
+        from docx import Document as _D
+        _d = _D(str(kout))
+        cells = {c.text.strip() for t in _d.tables for r in t.rows for c in r.cells}
+        ok_keep = len(_d.tables) == 1 and {"حقائب Laptop", "٥٠١٠", "الربع الأول"} <= cells and "graphicData" in _d.element.xml
+        detail = f"tables={len(_d.tables)} cells={len(cells)}"
+    check(f"{lang} pdf->word keep layout (table, picture, Arabic cells)", ok_keep, detail)
+    shot(app, f"{sfx}_06b_convert_keep_layout")
+    cv.pages = None
+    cv.layout.set(lines_label)
     cv.extract(str(FIX / "arabic_reportlab.pdf")); app.wait_idle()
     for _ in range(80):
         if cv.pages:

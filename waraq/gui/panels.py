@@ -595,8 +595,8 @@ class ConvertPanel(Panel):
         self.ocr = ctk.CTkOptionMenu(r, values=list(self.ocr_opts), font=self.font, width=180)
         self.ocr.pack(side=side(), padx=4)
         self.label(r, "layout")
-        self.layout_opts = {t("layout_par"): "paragraphs", t("layout_lines"): "lines"}
-        self.layout = ctk.CTkOptionMenu(r, values=list(self.layout_opts), font=self.font, width=130)
+        self.layout_opts = {t("layout_keep"): "keep", t("layout_par"): "paragraphs", t("layout_lines"): "lines"}
+        self.layout = ctk.CTkOptionMenu(r, values=list(self.layout_opts), font=self.font, width=280)
         self.layout.pack(side=side(), padx=4)
         self.button(r, "extract", self.extract, primary=True)
         ctk.CTkLabel(self.body, text=t("preview"), font=self.bold).pack(anchor=anchor(), pady=(8, 2))
@@ -653,7 +653,7 @@ class ConvertPanel(Panel):
         tb = self.text._textbox
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
-        layout = self.layout_opts.get(self.layout.get(), "paragraphs")
+        layout = self.layout_opts.get(self.layout.get(), "keep")
         for p in self.pages:
             if len(self.pages) > 1:
                 tb.insert("end", f"— {p.number} —\n", "page")
@@ -680,7 +680,24 @@ class ConvertPanel(Panel):
         out = out or self.ask_save(_stem(self.file.get()) + ".docx", ".docx", [("Word", "*.docx")])
         if not out:
             return
-        layout = self.layout_opts.get(self.layout.get(), "paragraphs")
+        layout = self.layout_opts.get(self.layout.get(), "keep")
+        if layout == "keep" and self.ocr_opts.get(self.ocr.get(), "auto") == "force":
+            layout = "paragraphs"        # forced OCR has no layout to keep: same as the CLI
+        if layout == "keep":
+            from ..core.layout_docx import pdf_to_docx_layout
+
+            src = self.file.get()
+            pw = self.app.passwords.get(str(src))
+
+            def done(rep):
+                extra = t("layout_saved", pages=rep["pages"], rtl=rep["rtl_paragraphs"])
+                if rep["scanned_pages"]:
+                    extra += "\n" + t("layout_scanned", n=len(rep["scanned_pages"]))
+                self.saved(out, extra)
+                self.last_report = rep
+
+            self.run_task(lambda prog: pdf_to_docx_layout(src, out, password=pw, progress=prog), done)
+            return
         self.run_task(lambda prog: save_docx(self.pages, out, layout=layout), lambda r: self.saved(out))
 
     def save_txt(self, out=None):

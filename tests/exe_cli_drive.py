@@ -138,6 +138,44 @@ def main() -> int:
             detail = str(e)
     check("exe todocx arabic_reportlab", docx_ok, detail)
 
+    # todocx keeping the layout (pdf2docx bundled in the exe)
+    keep_out = out / "keep.docx"
+    r = run_exe(exe, ["todocx", str(FIX / "convert_ar_report.pdf"), "-o", str(keep_out)], timeout=180)
+    keep_ok = False
+    detail = f"rc={r.returncode} {decode(r.stderr)[-200:]}"
+    if r.returncode == 0 and keep_out.is_file():
+        try:
+            from docx import Document
+            d = Document(str(keep_out))
+            cells = {c.text.strip() for t in d.tables for row in t.rows for c in row.cells}
+            keep_ok = (len(d.tables) == 1 and {"حقائب Laptop", "٥٠١٠"} <= cells
+                       and "graphicData" in d.element.xml and "<w:bidi/>" in d.element.xml)
+            detail = f"tables={len(d.tables)} cells={len(cells)}"
+        except Exception as e:
+            detail = str(e)
+    check("exe todocx keep layout (table, picture, RTL)", keep_ok, detail)
+    cols_out = out / "cols.docx"
+    r = run_exe(exe, ["todocx", str(FIX / "convert_ar_columns.pdf"), "-o", str(cols_out)], timeout=180)
+    cols_ok = False
+    if r.returncode == 0 and cols_out.is_file():
+        from docx import Document
+        txt = "\n".join(p.text for p in Document(str(cols_out)).paragraphs)
+        pos = [txt.find(f"القسم {k}: موضوع مهم") for k in range(1, 5)]
+        cols_ok = all(p >= 0 for p in pos) and pos == sorted(pos)
+    check("exe todocx two Arabic columns in reading order", cols_ok, f"rc={r.returncode}")
+    rag_out = out / "ragged.docx"
+    r = run_exe(exe, ["todocx", str(FIX / "convert_ar_columns_ragged.pdf"), "-o", str(rag_out)], timeout=180)
+    rag_ok = False
+    detail = f"rc={r.returncode} {decode(r.stderr)[-200:]}"
+    if r.returncode == 0 and rag_out.is_file():
+        from docx import Document
+        d = Document(str(rag_out))
+        txt = "\n".join(p.text for p in d.paragraphs)
+        pos = [txt.find(f"القسم {k}: موضوع مهم") for k in range(1, 5)]
+        rag_ok = len(d.tables) == 0 and all(p >= 0 for p in pos) and pos == sorted(pos)
+        detail = f"tables={len(d.tables)} sections={len(d.sections)} pos={pos}"
+    check("exe todocx ragged Arabic columns stay columns (no stray table)", rag_ok, detail)
+
     # sign (image + Arabic text)
     signed = out / "signed.pdf"
     r = run_exe(exe, [

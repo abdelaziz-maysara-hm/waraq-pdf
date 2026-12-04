@@ -12,7 +12,7 @@
 - **ترتيب الصفحات:** اضغط «عرض الصفحات». اضغط على صورة الصفحة لتحديدها أو إلغاء تحديدها، ويمكنك تحديد أكثر من صفحة. بعدها دوّر أو احذف أو قدّم أو أخّر، ثم اضغط «حفظ باسم».
 - **صور ⇄ PDF:** في تبويب «صور إلى PDF» يمكن جعل حجم الصفحة على قدر الصورة، أو A4، أو Letter، مع هامش. في تبويب «PDF إلى صور» تختار الدقة (DPI) والصيغة PNG أو JPG.
 - **ضغط:** «خفيف» يحافظ على الجودة، و«متوازن» مناسب لمعظم الملفات، و«قوي» ينتج أصغر حجم. البرنامج يعرض الحجم قبل الضغط وبعده. إذا لم يقلّ الحجم، يبقى الملف الأصلي كما هو.
-- **PDF إلى Word / نص:** اضغط «استخراج ومعاينة» وراجع النص، ثم احفظه كـ docx أو txt. اختر طريقة التنسيق: «فقرات» تدمج الأسطر في فقرات، و«حفظ الأسطر» تُبقي كل سطر كما هو. خيار الصفحات الممسوحة:
+- **PDF إلى Word / نص:** اضغط «استخراج ومعاينة» وراجع النص، ثم احفظه كـ docx أو txt. اختر طريقة التنسيق: «مطابق للصفحة» (الافتراضي من 0.7.0) يحفظ ملف Word فيه الجداول والصور والأعمدة والخطوط كما في الصفحة؛ «نص فقط: فقرات» تدمج الأسطر في فقرات، و«نص فقط: حفظ الأسطر» تُبقي كل سطر كما هو. في الوضع المطابق تبقى الصفحة الممسوحة ضوئيًا صورة، ولاستخراج نصها اختر «نص فقط» مع OCR. خيار الصفحات الممسوحة (لوضعي «نص فقط»):
   - «تلقائي»: يستخدم OCR للصفحات التي لا تحتوي على نص.
   - «إجباري»: يستخدم OCR لكل الصفحات. استعمله عندما يظهر النص المستخرج حروفًا غريبة، لأن خط الملف تالف.
   - «بدون».
@@ -80,7 +80,8 @@ WaraqPDF reorder in.pdf -o out.pdf --order 3,1,2
 WaraqPDF img2pdf *.jpg -o out.pdf --page-size a4 --margin-mm 10
 WaraqPDF pdf2img in.pdf -o outdir --dpi 150 --format png
 WaraqPDF compress in.pdf -o out.pdf --preset balanced      # light|balanced|strong
-WaraqPDF todocx in.pdf -o out.docx --layout paragraphs --ocr auto
+WaraqPDF todocx in.pdf -o out.docx                      # keep layout (tables, images, columns)
+WaraqPDF todocx in.pdf -o out.docx --layout paragraphs --ocr auto   # text only, OCR for scans
 WaraqPDF totext in.pdf -o out.txt
 WaraqPDF ocr scan.pdf -o out.txt [--engine windows|tesseract] [--searchable]
 WaraqPDF sign in.pdf -o out.pdf --image sig.png --pages last --position bottom-right --width 150 --remove-white
@@ -96,8 +97,12 @@ WaraqPDF unlock in.pdf -o out.pdf --password 1234
   from the source in harakat only. The letters still come out right. PDFs with
   broken font encodings produce garbage in every tool. Use *Force OCR* for
   those, because Waraq does not detect garbage text layers on its own yet.
-  Tables, columns, images and fonts are not reproduced in the Word file, only
-  right-to-left paragraphs of text.
+  With *Text only* layouts the Word file has right-to-left paragraphs of text
+  only. The default *Keep page layout* (0.7.0) keeps tables, pictures,
+  columns and fonts; there, charts drawn with vector lines may come out as
+  tables, sideways text in the page margin is left out, and scanned pages stay
+  pictures (use a *Text only* layout with OCR for their text). See
+  [docs/conversion.md](docs/conversion.md).
 - **OCR:** Tesseract sometimes puts short English or number runs inside
   Arabic lines in the wrong order. Handwriting is not supported. Making a
   searchable PDF needs Tesseract.
@@ -119,7 +124,8 @@ WaraqPDF unlock in.pdf -o out.pdf --password 1234
   - Links are URL or go-to-page rectangles; they are written on save.
   - New form fields (text, checkbox, radio, dropdown, empty signature placeholder) and bookmark outline edits are written on save. Radio buttons that share a name form a group.
   - The empty signature field and the visual image stamp are not cryptographic digital signatures, and not a legal signature. Cryptographic signing is not in this release.
-  - Not in 0.6.0: cryptographic signatures, or turning OCR output into a reflowing article.
+  - The edit-text box opens sized to the text (it scrolls past half the screen height), is resizable, and keeps OK/Cancel visible at any size.
+  - Not in 0.7.0: cryptographic signatures, or turning OCR output into a reflowing article.
   - Print uses the OS "print" verb of the default PDF app.
   - On Linux, Tk entry fields show Arabic unshaped (the page and dialog preview are correct).
   - Very large pages are rendered on demand, and about 100 MB of page bitmaps are cached.

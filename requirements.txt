@@ -17,4 +17,9 @@ winrt-Windows.Storage.Streams>=2.0; sys_platform == "win32"
 winrt-Windows.Foundation>=2.0; sys_platform == "win32"
 winrt-Windows.Foundation.Collections>=2.0; sys_platform == "win32"
 tkinterdnd2>=0.4
-pymupdf>=1.24
+pymupdf>=1.26.7
+# layout-keeping PDF -> Word (MIT). It imports OpenCV (opencv-python-headless,
+# Apache-2.0) and numpy when it loads, to turn vector drawings into pictures,
+# so both are bundled in the Windows exe. Only its "fire" CLI is left out.
+pdf2docx==0.5.13
+opencv-python-headless>=4.5

@@ -30,6 +30,7 @@ class Line:
     size: float
     rtl: bool
     units: List[str] = field(default_factory=list, repr=False)
+    col: int = 0                     # 0 = full width, 1/2 = first/second column read
 
 
 @dataclass
@@ -275,6 +276,100 @@ def _segments(chars, gap_factor: float = 2.5):
     return segs
 
 
+def _find_gutter(lines):
+    """x-range of the gap between two text columns, or None.
+
+    A gutter is a vertical strip that (almost) no glyph touches, in the middle
+    part of the text area, with text on both sides of it in several lines.
+    Lines that cross it (a title over both columns) are allowed, a few.
+    """
+    if len(lines) < 6:
+        return None
+    allc = [c for l in lines for c in l.chars]
+    left = min(c.x0 for c in allc)
+    right = max(c.x1 for c in allc)
+    width = right - left
+    if width < 100:
+        return None
+    size = statistics.median([c.size for c in allc]) or 10
+    n = int(width) + 1
+    cover = [0] * n
+    for l in lines:
+        seen = bytearray(n)
+        for c in l.chars:
+            a = max(int(c.x0 - left), 0)
+            b = min(int(c.x1 - left) + 1, n)
+            for i in range(a, b):
+                seen[i] = 1
+        for i in range(n):
+            cover[i] += seen[i]
+    limit = max(1, int(0.08 * len(lines)))
+    best = None
+    i = int(0.2 * width)
+    end = int(0.8 * width)
+    while i < end:
+        if cover[i] <= limit:
+            j = i
+            while j + 1 < n and cover[j + 1] <= limit:
+                j += 1
+            if (j - i + 1) >= 0.8 * size and (best is None or (j - i) > (best[1] - best[0])):
+                best = (i, j)
+            i = j + 1
+        else:
+            i += 1
+    if best is None:
+        return None
+    g0, g1 = left + best[0], left + best[1] + 1
+    both = sum(1 for l in lines if any(c.x1 <= g0 + 0.5 for c in l.chars) and any(c.x0 >= g1 - 0.5 for c in l.chars))
+    sides = sum(1 for l in lines if all(c.x1 <= g0 + 0.5 for c in l.chars) or all(c.x0 >= g1 - 0.5 for c in l.chars))
+    if both + sides < 0.7 * len(lines) or (both < 3 and sides < 6):
+        return None
+    # columns of prose fill most of their width; table cells usually don't
+    split = [l for l in lines if not any(c.x1 > g0 + 0.5 and c.x0 < g1 - 0.5 for c in l.chars)]
+    for lo, hi in ((left, g0), (g1, right)):
+        ws = []
+        for l in split:
+            cs = [c for c in l.chars if lo - 0.5 <= (c.x0 + c.x1) / 2 <= hi + 0.5]
+            if cs:
+                ws.append(max(c.x1 for c in cs) - min(c.x0 for c in cs))
+        if len(ws) < 3 or statistics.median(ws) < 0.6 * (hi - lo):
+            return None
+    return g0, g1
+
+
+def _column_order(lines, rtl: bool):
+    """Split lines at a column gutter and read one column after the other.
+
+    Returns a list of (chars, column) pieces in reading order; column is
+    0 (whole width), 1 (first column read) or 2.
+    """
+    g = _find_gutter(lines)
+    if g is None:
+        return [(l.chars, 0) for l in lines]
+    g0, g1 = g
+    out = []
+    band = []          # (first-column chars, second-column chars) per line
+
+    def flush():
+        firsts = [a for a, _ in band if a]
+        seconds = [b for _, b in band if b]
+        out.extend((a, 1) for a in firsts)
+        out.extend((b, 2) for b in seconds)
+        band.clear()
+
+    for l in lines:
+        lefts = [c for c in l.chars if (c.x0 + c.x1) / 2 < g0]
+        rights = [c for c in l.chars if (c.x0 + c.x1) / 2 > g1]
+        mids = [c for c in l.chars if c not in lefts and c not in rights]
+        if mids and not all(c.get_text().isspace() for c in mids):
+            flush()
+            out.append((l.chars, 0))
+            continue
+        band.append((rights, lefts) if rtl else (lefts, rights))
+    flush()
+    return out
+
+
 def extract_pages(path, password: Optional[str] = None, pages: Optional[Iterable[int]] = None,
                   progress: Optional[Callable[[int, int], None]] = None) -> List[PageText]:
     """Return logical text per page (``pages`` are 0-based indexes)."""
@@ -305,15 +400,23 @@ def extract_pages(path, password: Optional[str] = None, pages: Optional[Iterable
 def _page_from_layout(layout, pno: int) -> PageText:
     pt = PageText(number=pno + 1, has_images=_has_image(layout))
     chars = _walk_chars(layout, [])
+    # sideways text (an arXiv stamp in the margin, a rotated table header) is
+    # read on its own; mixed into the horizontal lines it put one stray
+    # letter at the start of every line
+    rotated = [c for c in chars if _is_sideways(c)]
+    if rotated:
+        chars = [c for c in chars if not _is_sideways(c)]
     letters = [c.get_text() for c in chars]
     ar = sum(1 for t in letters for ch in t if is_arabic_char(ch))
     la = sum(1 for t in letters for ch in t if ch.isascii() and ch.isalpha())
     page_rtl = ar > 0 and ar >= 0.3 * (ar + la)
     raw_lines: List[Line] = []
-    for rl in _cluster_lines(chars):
-        segs = _segments(rl.chars)
+    for piece, col in _column_order(_cluster_lines(chars), page_rtl):
+        segs = _segments(piece)
         if page_rtl:
             segs = list(reversed(segs))
+        ry0 = min(c.y0 for c in piece)
+        ry1 = max(c.y1 for c in piece)
         for seg in segs:
             units, size = _line_units(seg)
             if not units:
@@ -322,8 +425,8 @@ def _page_from_layout(layout, pno: int) -> PageText:
             rtl = has_arabic(raw)
             text = _clean_arabic(visual_units_to_logical(units, base="R" if page_rtl else None)) if rtl else raw
             pt.chars += sum(len(u) for u in units if not u.isspace())
-            raw_lines.append(Line(text, min(c.x0 for c in seg), rl.y0, max(c.x1 for c in seg), rl.y1,
-                                  size, rtl))
+            raw_lines.append(Line(text, min(c.x0 for c in seg), ry0, max(c.x1 for c in seg), ry1,
+                                  size, rtl, col=col))
     # group lines into blocks (paragraphs): a new block starts after a bigger
     # vertical gap than usual, a font size change, or a line that ends early
     # (the last line of a justified/aligned paragraph)
@@ -333,14 +436,17 @@ def _page_from_layout(layout, pno: int) -> PageText:
         if d > 0.3 * max(a.size, 1):
             pitches.append(d)
     usual = statistics.median(pitches) if pitches else 0
-    left = min((l.x0 for l in raw_lines), default=0)
-    right = max((l.x1 for l in raw_lines), default=0)
-    width = max(right - left, 1)
+    edges = {}
+    for col in {l.col for l in raw_lines}:
+        cl = [l for l in raw_lines if l.col == col]
+        edges[col] = (min(l.x0 for l in cl), max(l.x1 for l in cl))
     blocks: List[Block] = []
     prev = None
     for ln in raw_lines:
-        new_block = prev is None
-        if prev is not None:
+        left, right = edges[ln.col]
+        width = max(right - left, 1)
+        new_block = prev is None or prev.col != ln.col
+        if not new_block:
             pitch = ((prev.y0 + prev.y1) - (ln.y0 + ln.y1)) / 2
             if pitch < 0.3 * max(ln.size, 1):
                 new_block = True                      # same row (table cell / column)
@@ -361,8 +467,52 @@ def _page_from_layout(layout, pno: int) -> PageText:
         prev = ln
     for b in blocks:
         b.rtl = any(l.rtl for l in b.lines) and page_rtl or all(l.rtl for l in b.lines)
+    if rotated:
+        for ln in _sideways_lines(rotated, page_rtl):
+            blocks.append(Block([ln], ln.rtl))
     pt.blocks = blocks
     return pt
+
+
+def _is_sideways(c) -> bool:
+    m = getattr(c, "matrix", None)
+    if not m:
+        return False
+    a, b = m[0], m[1]
+    return abs(b) > abs(a) and abs(b) > 1e-6
+
+
+def _sideways_lines(chars, page_rtl: bool) -> List[Line]:
+    """Lines of text turned 90 degrees, one per vertical strip, in reading order."""
+    strips: List[list] = []
+    for c in sorted(chars, key=lambda c: (c.x0 + c.x1) / 2):
+        cx = (c.x0 + c.x1) / 2
+        if strips and cx - (strips[-1][-1].x0 + strips[-1][-1].x1) / 2 <= 0.6 * max(c.x1 - c.x0, 1):
+            strips[-1].append(c)
+        else:
+            strips.append([c])
+    out = []
+    for st in strips:
+        up = sum(1 for c in st if c.matrix[1] > 0) >= len(st) / 2     # bottom-to-top text
+        st.sort(key=lambda c: (c.y0 + c.y1) / 2, reverse=not up)
+        units = []
+        prev = None
+        for c in st:
+            t = c.get_text()
+            if prev is not None:
+                gap = (c.y0 - prev.y1) if up else (prev.y0 - c.y1)
+                if gap > 0.25 * max(c.x1 - c.x0, 1) and units and not units[-1].isspace() and not t.isspace():
+                    units.append(" ")
+            units.append(t)
+            prev = c
+        raw = "".join(units).strip()
+        if not raw:
+            continue
+        rtl = has_arabic(raw)
+        size = statistics.median([c.x1 - c.x0 for c in st]) or 10
+        out.append(Line(raw, min(c.x0 for c in st), min(c.y0 for c in st), max(c.x1 for c in st),
+                        max(c.y1 for c in st), size, rtl))
+    return out
 
 
 def pages_to_text(pages: List[PageText], page_markers: bool = False) -> str:

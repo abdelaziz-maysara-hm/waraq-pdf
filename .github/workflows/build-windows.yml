@@ -38,6 +38,7 @@ jobs:
         run: >
           pyinstaller --noconfirm --onefile --windowed --name WaraqPDF
           --collect-all customtkinter --collect-all pypdfium2 --collect-all tkinterdnd2 --collect-all pymupdf --collect-submodules winrt
+          --collect-submodules pdf2docx --collect-submodules fitz --exclude-module fire
           --add-data "waraq/assets;waraq/assets"
           waraq_app.py
 
