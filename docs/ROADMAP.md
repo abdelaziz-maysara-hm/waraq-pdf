@@ -9,6 +9,7 @@ Last updated: 2026-12-05 (version 0.7.1).
   `vX.Y.Z` with a GitHub Release holding `WaraqPDF.exe` and `SHA256SUMS.txt`.
 - Public download: `https://netsecatlas.com/downloads/WaraqPDF.exe` (the
   site's Pages build copies the exe from the GitHub Release; see "Release").
+- Release facts: tag `v0.7.1` = `bcab770`; `WaraqPDF.exe` SHA-256 `a7acb45e65b4ecbfd323aebe57050920584c4a08384bbd69135a27ada24ff7b5`; site PR Tech-Insights #81.
 - The exe is **not code-signed**. The owner signs it himself later, after
   colleagues have tested it. Do not add signing to CI.
 - Owner feedback being worked on (Dec 2026): PDF → Word should be closer to
