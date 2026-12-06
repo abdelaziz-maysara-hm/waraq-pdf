@@ -1,11 +1,11 @@
 # Waraq PDF — roadmap and handoff notes
 
 Written so another developer can pick the project up without other context.
-Last updated: 2026-12-05 (version 0.7.0).
+Last updated: 2026-12-05 (version 0.7.1).
 
 ## Where things stand
 
-- Current version: **0.7.0** (`waraq/__init__.py`). Every release is a git tag
+- Current version: **0.7.1** (`waraq/__init__.py`). Every release is a git tag
   `vX.Y.Z` with a GitHub Release holding `WaraqPDF.exe` and `SHA256SUMS.txt`.
 - Public download: `https://netsecatlas.com/downloads/WaraqPDF.exe` (the
   site's Pages build copies the exe from the GitHub Release; see "Release").

@@ -274,7 +274,7 @@ tests on `windows-latest` and uploads `WaraqPDF.exe` as an artifact.
 
 ### Status
 
-Version 0.7.0. See [MANUAL.md](MANUAL.md#limitations) for known
+Version 0.7.1. See [MANUAL.md](MANUAL.md#limitations) for known
 limitations. What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 Handoff notes for the next developer (architecture, how to test and release,
 open issues, next steps): [docs/ROADMAP.md](docs/ROADMAP.md). Licence: **MIT** (see [LICENSE](LICENSE)). Third-party licences: [LICENSE-NOTE.md](LICENSE-NOTE.md).

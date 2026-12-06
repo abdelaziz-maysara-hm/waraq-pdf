@@ -158,6 +158,23 @@ def run(lang):
         detail = f"tables={len(_d.tables)} cells={len(cells)}"
     check(f"{lang} pdf->word keep layout (table, picture, Arabic cells)", ok_keep, detail)
     shot(app, f"{sfx}_06b_convert_keep_layout")
+    # no button or menu on the convert page may be squeezed (text cut off)
+    import customtkinter as _ctk
+
+    def _widgets(w):
+        for ch in w.winfo_children():
+            yield ch
+            yield from _widgets(ch)
+    app.update()
+    def _need(w):           # width the widget asks for, and the width its text needs
+        lab = getattr(w, "_text_label", None)
+        txt = lab.winfo_reqwidth() + 12 if lab is not None and lab.cget("text") else 0
+        return max(w.winfo_reqwidth(), txt)
+
+    squeezed = [f"{w.cget('text')!r} {w.winfo_width()}<{_need(w)}"
+                for w in _widgets(cv) if isinstance(w, _ctk.CTkButton)
+                and w.winfo_ismapped() and w.winfo_width() + 2 < _need(w)]
+    check(f"{lang} convert: no clipped buttons", not squeezed, "; ".join(squeezed))
     cv.pages = None
     cv.layout.set(lines_label)
     cv.extract(str(FIX / "arabic_reportlab.pdf")); app.wait_idle()
