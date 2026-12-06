@@ -2,7 +2,9 @@
 
 All notable changes to Waraq PDF. Dates are Africa/Cairo.
 
-## 0.7.1 — 2026-12-05
+## 0.7.1 — 2026-12-06
+
+Release: tag `v0.7.1` (`bcab770`), Windows run 47648069422 green. `WaraqPDF.exe` SHA-256 `a7acb45e65b4ecbfd323aebe57050920584c4a08384bbd69135a27ada24ff7b5` (190,831,395 bytes). Published at https://netsecatlas.com/downloads/WaraqPDF.exe. Unsigned.
 
 ### Fixed
 - PDF → Word / Text page: the *Layout* picker added in 0.7.0 shared a row with
